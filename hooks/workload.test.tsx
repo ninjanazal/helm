@@ -13,10 +13,10 @@ test('workload: modes parse, off has no text, always differs from sometimes, hai
   expect(workloadText('always', false)).not.toContain('Lean:')
   expect(workloadText('always', true)).toContain('Lean:')
   for (const m of ['always', 'sometimes'] as const) {
-    for (const w of ['model and effort', 'approve', 'haiku', 'sonnet']) expect(workloadText(m)).toContain(w)
+    for (const w of ['model', 'approve', 'haiku', 'sonnet']) expect(workloadText(m)).toContain(w)
   }
   for (const m of ['always', 'sometimes'] as const) {
-    expect(workloadText(m)).toContain('never above')
+    expect(workloadText(m)).toContain('Never above the host')
     expect(workloadText(m)).toContain('cheaper')
     expect(workloadText(m)).not.toContain('sonnet (effort medium)')
   }

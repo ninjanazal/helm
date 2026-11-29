@@ -45,19 +45,19 @@ export const register: Register = (on, options) => {
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
     if (!helmIsOn()) return r
-    const lean = leanText(await readLevel($))
-    const workload = await workloadSection($)
-    const testing = await testingSection($)
-    const advisor = await advisorSection($)
-    const pipeline = await pipelineSection($)
+    const lean = await Promise.resolve(readLevel($)).then(leanText).catch(() => '')
+    const workload = await workloadSection($).catch(() => '')
+    const testing = await testingSection($).catch(() => '')
+    const advisor = await advisorSection($).catch(() => '')
+    const pipeline = await pipelineSection($).catch(() => '')
     const knowledge = await knowledgeSection($).catch(() => '')
     const tables = await tablesSection($).catch(() => '')
     const sections = r.sections.filter(s => !HELM_SECTIONS.has(s.id))
     if (lean) sections.push({ id: LEAN_ID, text: lean, scope: 'session' as const })
     if (workload) sections.push({ id: WORKLOAD_ID, text: workload, scope: 'session' as const })
-    sections.push({ id: TESTING_ID, text: testing, scope: 'session' as const })
-    sections.push({ id: ADVISOR_ID, text: advisor, scope: 'session' as const })
-    sections.push({ id: PIPELINE_ID, text: pipeline, scope: 'session' as const })
+    if (testing) sections.push({ id: TESTING_ID, text: testing, scope: 'session' as const })
+    if (advisor) sections.push({ id: ADVISOR_ID, text: advisor, scope: 'session' as const })
+    if (pipeline) sections.push({ id: PIPELINE_ID, text: pipeline, scope: 'session' as const })
     if (knowledge) sections.push({ id: KNOWLEDGE_ID, text: knowledge, scope: 'session' as const })
     if (tables) sections.push({ id: TABLES_ID, text: tables, scope: 'session' as const })
     return { sections }
@@ -66,13 +66,16 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     await deckPrompt($, e)
     let text = ''
-    try { text = helmIsOn() ? autoSkillText(suggestSkills(await deckData($), Date.now())) : '' } catch { /* display only */ }
+    try {
+      const session = (e as { sessionId?: string }).sessionId ?? (await $.session.cwd().catch(() => 'default')) ?? 'default'
+      text = helmIsOn() ? autoSkillText(suggestSkills(await deckData($), Date.now()), session) : ''
+    } catch { /* display only */ }
     return next(text ? { ...e, context: [...(e.context ?? []), text] } : e)
   }).catch(($, e, next) => next(e))
 
   on('turn.step', async function* ($, e, next) {
     const res = yield* next(e)
-    await deckStep($, e, res?.usage ?? undefined)
+    try { await deckStep($, e, res?.usage ?? undefined) } catch { /* display only */ }
     return res
   })
 

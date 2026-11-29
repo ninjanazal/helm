@@ -1,7 +1,8 @@
 import { expect, test } from 'claude-code/testing'
-import { autoSkillText } from './autoskill'
+import { autoSkillText, resetAutoSkills } from './autoskill'
 
 test('autoskill: text names only auto skills, empty when none are auto', () => {
+  resetAutoSkills()
   const t = autoSkillText([
     { name: 'a:one', why: 'because', auto: true },
     { name: 'b:two', why: 'manual', auto: false },
@@ -10,4 +11,35 @@ test('autoskill: text names only auto skills, empty when none are auto', () => {
   expect(t).not.toContain('b:two')
   expect(autoSkillText([{ name: 'b:two', why: 'manual', auto: false }])).toBe('')
   expect(autoSkillText([])).toBe('')
+})
+
+test('autoskill: same auto suggestion fires once, second call is empty', () => {
+  resetAutoSkills()
+  const s = [{ name: 'a:one', why: 'because', auto: true }]
+  expect(autoSkillText(s)).toContain('Invoke a:one')
+  expect(autoSkillText(s)).toBe('')
+})
+
+test('autoskill: a dropped suggestion fires again when it returns', () => {
+  resetAutoSkills()
+  const s = [{ name: 'a:one', why: 'because', auto: true }]
+  expect(autoSkillText(s)).toContain('Invoke a:one')
+  expect(autoSkillText([])).toBe('')
+  expect(autoSkillText(s)).toContain('Invoke a:one')
+})
+
+test('autoskill: each session fires the same suggestion once', () => {
+  resetAutoSkills()
+  const s = [{ name: 'a:one', why: 'because', auto: true }]
+  expect(autoSkillText(s, 'x')).toContain('Invoke a:one')
+  expect(autoSkillText(s, 'y')).toContain('Invoke a:one')
+  expect(autoSkillText(s, 'x')).toBe('')
+  expect(autoSkillText(s, 'y')).toBe('')
+})
+
+test('autoskill: non-auto suggestions are never emitted', () => {
+  resetAutoSkills()
+  const s = [{ name: 'b:two', why: 'manual', auto: false }]
+  expect(autoSkillText(s)).toBe('')
+  expect(autoSkillText(s)).toBe('')
 })

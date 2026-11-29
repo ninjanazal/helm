@@ -33,13 +33,15 @@ helm's system prompt routes each stage to a skill. superpowers and mattpocock-sk
 | Stage | Skill |
 | --- | --- |
 | Design | `mattpocock-skills:grilling` |
-| Plan | `superpowers:writing-plans`, or `/mattpocock-skills:to-spec` then `/mattpocock-skills:to-tickets` when the repo's tracker is set up |
+| Plan | `superpowers:writing-plans`, or `mattpocock-skills:to-spec` then `mattpocock-skills:to-tickets` (the model runs them) when the repo's tracker is set up |
 | Build | `superpowers:subagent-driven-development` or `superpowers:executing-plans`, with `mattpocock-skills:tdd` |
 | Bug | `mattpocock-skills:diagnosing-bugs` |
 | Before done | `superpowers:verification-before-completion` |
 | Review | `mattpocock-skills:code-review` |
 | Ship | `helm:commit`, then `mattpocock-skills:pr` |
-| Context near full | `/mattpocock-skills:handoff` (run by you) |
+| Context near full | `mattpocock-skills:handoff` (the model runs it) |
+
+Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
 
 `i-have-adhd` is optional: `make setup PIECES=adhd`. helm never turns it on; it stays off until you run `/i-have-adhd`.
 

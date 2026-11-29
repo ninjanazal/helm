@@ -18,11 +18,11 @@ export const asLevel = (v: unknown): Level | undefined => {
 }
 
 const RULES = [
-  'Answer first: the result or the fix, then at most one line of reason. No greeting, no "let me", no recap of the request or of what you just did.',
-  'Do the smallest complete change: reuse what the repo already has before writing new code; add no feature, option or dependency nobody asked for.',
-  'Never trade away correctness: keep validation, error handling, security, tests that guard risky logic, and every negation and number exact.',
+  'Answer first: the result or fix, then at most one line of reason. No greeting, no "let me", no recap.',
+  'Smallest complete change: reuse what the repo has; add no feature, option or dependency nobody asked for.',
+  'Never trade away correctness: keep validation, error handling, security, tests guarding risky logic, and every negation and number exact.',
   'Code, commands, paths and error text stay verbatim.',
-  'Read narrowly: grep or read a range, not whole files, unless the whole file is the task.',
+  'Read narrowly: grep or a line range, not whole files unless the file is the task.',
   'End with one line only when something was skipped, unchecked or risky.',
 ]
 
@@ -30,8 +30,8 @@ const RULES = [
 export function leanText(level: Level): string | undefined {
   if (level === 'off') return undefined
   const rules = level === 'lite' ? RULES.slice(0, 3) : RULES
-  return ['# Lean mode', 'Spend few tokens, keep the result right.', ...rules.map(r => `- ${r}`),
-    'The person can say "stop lean" or "normal mode" to turn this off.'].join('\n')
+  return ['# Lean mode', ...rules.map(r => `- ${r}`),
+    'Off: the person says "stop lean" or "normal mode", or /helm:lean off.'].join('\n')
 }
 
 const storeKey = 'lean'

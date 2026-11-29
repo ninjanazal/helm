@@ -7,5 +7,5 @@ test('lean: levels parse, off has no text, lite is shorter than full', () => {
   expect(asLevel(undefined)).toBe(undefined)
   expect(leanText('off')).toBe(undefined)
   expect(leanText('lite')!.length).toBeLessThan(leanText('full')!.length)
-  expect(leanText('full')).toContain('stop lean')
+  expect(leanText('full')).toContain('/helm:lean off')
 })
