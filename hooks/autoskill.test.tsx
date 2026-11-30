@@ -43,3 +43,10 @@ test('autoskill: non-auto suggestions are never emitted', () => {
   expect(autoSkillText(s)).toBe('')
   expect(autoSkillText(s)).toBe('')
 })
+
+test('autoskill: retro emits the tool line, not a Skill line', () => {
+  resetAutoSkills()
+  const t = autoSkillText([{ name: 'retro', why: 'commit landed, checks pass', auto: true }])
+  expect(t).toContain('Run the retro now: call mcp__helm__knowledge with action retro, filling decisions (with why and files), deadEnds and open from this session.')
+  expect(t).not.toContain('Skill tool')
+})

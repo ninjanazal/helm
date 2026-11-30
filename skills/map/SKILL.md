@@ -14,7 +14,7 @@ Build or refresh the knowledge index in `.claude/helm/knowledge/`. This is a jud
    - `note`: what the area is for, at most 80 characters. Longer notes are truncated by the tool, not rejected.
    - Index line format: `- <topic>: <path>[, <path>] — <note>`.
    - Do not copy glossary or vision text into the index. Terms go to `GLOSSARY.md` at the repo root and the vision to `vision.md` through `action: "term"` (`term` plus `text`, the definition) and `action: "vision"` (`text`), which the tool writes silently with a one-line "noted: X".
-4. Then call `mcp__helm__knowledge` `action: "stale"` and `action: "status"`, passing `tracked` as the `git ls-files` output (file paths, as a list). Stale entries (a missing path) are reported, never deleted automatically; remove one only with `action: "remove"` if the person asks.
+4. Then call `mcp__helm__knowledge` `action: "stale"` and `action: "status"`, passing `tracked` as the `git ls-files` output (file paths, as a list). Stale entries (a missing path) are reported, never deleted automatically; remove one only with `action: "remove"` if the person asks. The graph (`graph.json`) is rebuilt by the tool's refresh, so do not call a graph action here.
 5. Report in at most 3 lines: entries added or updated, coverage (the tool's `status` percentage of tracked top-level directories with an entry), and stale entries by topic. If the tool says there is no knowledge yet, say that instead.
 
 Do not write files by hand, and do not call any tool beyond `mcp__helm__knowledge` and the read-only `git ls-files`, `ls` and `head`.

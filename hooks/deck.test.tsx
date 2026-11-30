@@ -576,6 +576,16 @@ test('suggestSkill: rules a-f, priority, used skills skipped', () => {
   expect(suggestSkill(sg({ feed: [T(1, 'bad')], skills: [{ ...dbg, at: 100 }], running: true, skillsSince: 50 }), NOW)).toBeUndefined()
 })
 
+test('suggest: retro after commit with checks passing, and when context ≥ 80%', () => {
+  const retro = (d: DeckData) => suggestSkills(d, NOW).filter(x => x.name === 'retro')
+  const c = { at: 2, kind: 'run' as const, text: 'git commit', note: 'commit' }
+  expect(retro(sg({ feed: [T(1, 'good'), c] }))).toEqual([{ name: 'retro', why: 'commit landed, checks pass', auto: true }])
+  expect(retro(sg({ feed: [T(1, 'bad'), c] }))).toEqual([])
+  expect(retro(sg({ feed: [T(1, 'good')] }))).toEqual([])
+  expect(retro(sg({ ctx: { tokens: 90, window: 100 } }))).toEqual([{ name: 'retro', why: 'context near full', auto: true }])
+  expect(retro(sg({ feed: [T(1, 'good'), c], skills: [{ name: 'retro', at: 5, via: 'tool' }] }))).toEqual([])
+})
+
 test('skills: command names and the history list', () => {
   expect(skillCommand('/helm:prompt x')).toBe('helm:prompt')
   expect(skillCommand('/clear')).toBeUndefined()
@@ -647,9 +657,9 @@ test('suggestSkills: new rules, priority, cap of 3, auto flags', () => {
   const C = { at: 7, kind: 'run' as const, text: 'git commit -m "x"', note: 'commit' }
   expect(suggestSkills(sg({ feed: [C] }), NOW)).toEqual([{ name: 'mattpocock-skills:pr', why: 'committed, no PR body', auto: true }])
   expect(names({ feed: [{ ...C, note: 'exit≠0', tone: 'bad' as const }] })).toEqual([])
-  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'mattpocock-skills:handoff', why: 'context near full', auto: true }])
+  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'mattpocock-skills:handoff', why: 'context near full', auto: true }, { name: 'retro', why: 'context near full', auto: true }])
   expect(names({ ctx: { window: 100, tokens: 79 } })).toEqual([])
-  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['mattpocock-skills:handoff'])
+  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['mattpocock-skills:handoff', 'retro'])
   const all = sg({ feed: [T(1, 'bad'), E(5), C], ctx: { window: 100, percent: 90 } })
   expect(suggestSkills(all, NOW).map(r => r.name)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
 })

@@ -28,6 +28,8 @@ export function suggestSkills(d: DeckData, now: number): SkillSuggestion[] {
     [!!d.task && !edit && !(d.skills ?? []).some(s => s.at >= t0), SKILL.grilling, 'new task, not grilled'],
     [d.testing !== 'off' && !!edit && !test, SKILL.tdd, 'building, no test yet'],
     [committed, SKILL.pr, 'committed, no PR body'],
+    [ctxPct >= 80, 'retro', 'context near full'],
+    [committed && test?.tone === 'good', 'retro', 'commit landed, checks pass'],
   ]
   const out: SkillSuggestion[] = []
   const anchor = Math.max(edit?.at ?? -Infinity, test?.at ?? -Infinity, t0)

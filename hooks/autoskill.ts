@@ -20,5 +20,5 @@ export function autoSkillText(s: SkillSuggestion[], session = 'default'): string
   const fresh = auto.filter(x => !seen.has(`${x.name}|${x.why}`))
   for (const x of fresh) seen.add(`${x.name}|${x.why}`)
   if (!fresh.length) return ''
-  return ['# Helm auto skills', ...fresh.map(x => `Invoke ${x.name} now via the Skill tool: ${x.why}.`)].join('\n')
+  return ['# Helm auto skills', ...fresh.map(x => (x.name === 'retro' ? 'Run the retro now: call mcp__helm__knowledge with action retro, filling decisions (with why and files), deadEnds and open from this session.' : `Invoke ${x.name} now via the Skill tool: ${x.why}.`))].join('\n')
 }

@@ -41,7 +41,13 @@ rm -rf .claude/helm/tasks .claude/helm/team.json
 
 ## 🗺️ Knowledge
 
-`/helm:map [topic]` writes a short index of the repo into `.claude/helm/knowledge/index.md`: one line per top-level area with up to three paths and a note on what it is for. Glossary terms go to the repo's `GLOSSARY.md` and the vision to `vision.md`, both linked, never copied. The index is injected at session start (capped at 60 lines or 4 KB) and says "Check this index before searching; read linked files only when relevant." Entries whose path is gone are dropped from the injected index, not deleted. It is plain Markdown built by the model, with no server, no embeddings and no new dependencies.
+helm keeps a per-project memory in `.claude/helm/knowledge/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
+
+- `/helm:map [topic]` writes one line per top-level area (up to three paths and a note) and rebuilds the graph.
+- `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes.
+- Helm also asks for a retro after a commit lands with checks passing, or when context reaches 80%. A session that ends without one leaves "Retro pending" for the next session.
+
+The session start injects the vision, the direction, the last five decisions and the areas, in at most 2048 bytes. Read the knowledge tool for `status`, `stale`, `graph`, `path`, `find`, `why` and `refs`. `graph.json` is git-ignored and refreshed at session start and 5 s after edits. Entries whose path is gone are reported as stale, never deleted. It is plain Markdown and JSON, with no server, no embeddings and no new dependencies.
 
 ## 📄 Tables (CSV)
 

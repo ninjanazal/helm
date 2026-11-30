@@ -5,13 +5,22 @@ import { WORKLOAD_ID, workloadSection } from './workload'
 import { ADVISOR_ID, advisorSection } from './advisor'
 import { PIPELINE_ID, pipelineSection } from './pipeline'
 import { TESTING_ID, testingSection } from './testing'
-import { KNOWLEDGE_ID, knowledgeSection } from './knowledge'
+import { KNOWLEDGE_ID, knowledgeSection, knowledgeSessionEnd, knowledgeSessionStart, refreshKnowledgeGraph } from './knowledge'
 import { TABLES_ID, tablesSection } from './tables'
 import { autoSkillText } from './autoskill'
 import { suggestSkills } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 
 const HELM_SECTIONS = new Set([LEAN_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
+
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Rebuild the graph 5 s after the last edit; errors swallowed. */
+function scheduleRefresh($: Parameters<typeof refreshKnowledgeGraph>[0]) {
+  if (refreshTimer) clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(() => { refreshTimer = undefined; void refreshKnowledgeGraph($).catch(() => {}) }, 5000)
+  ;(refreshTimer as { unref?: () => void }).unref?.()
+}
 
 /**
  * helm's event wiring. The engine allows one unmatched hook per event per plugin, so the deck's handlers are
@@ -29,6 +38,7 @@ export const register: Register = (on, options) => {
   // /clear fires session.end (reason 'clear') and no session.start after it: the deck is reopened from here.
   on('session.end', async ($, e, next) => {
     const r = await next(e)
+    await knowledgeSessionEnd($).catch(() => {})
     if (e.reason === 'clear') deckCleared($)
     return r
   }).catch(($, e, next) => next(e))
@@ -36,8 +46,10 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await deckStart($)
     await registerHelmTools($).catch(() => {})
+    await knowledgeSessionStart($).catch(() => {})
     const r = await next(e)
     deckOpen($)
+    void refreshKnowledgeGraph($).catch(() => {})
     return r
   }).catch(($, e, next) => next(e))
 
@@ -92,6 +104,7 @@ export const register: Register = (on, options) => {
     deckToolStart(e)
     const res = await next(e)
     await deckTool($, e, res)
+    if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'NotebookEdit') scheduleRefresh($)
     return res
   }).catch(($, e, next) => next(e))
 
