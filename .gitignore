@@ -8,3 +8,5 @@
 __pycache__/
 bench/results.jsonl
 GLOSSARY.md
+!.claude/helm/knowledge/
+.claude/helm/knowledge/graph.json

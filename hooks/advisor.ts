@@ -19,26 +19,26 @@ export const asAdvisor = (v: unknown): AdvisorLevel | undefined => {
 }
 
 const LOW = [
-  'When you have drafted a plan or design, call the advisor on it before you present it or start building.',
+  'Call the advisor on a drafted plan or design before presenting it or building.',
 ]
 const MID = [
   ...LOW,
-  'Call it again when a plan changes in a way that alters scope, files or approach.',
+  'Call it again when a plan change alters scope, files or approach.',
   'Call it before declaring multi-step work done.',
 ]
 const HIGH = [
   ...MID,
-  'Call it right after orientation, before grilling or writing a plan, so the approach is checked before it takes shape.',
-  'Call it on every revision of a plan, when the approach changes, and when results do not fit.',
+  'Call it after orientation, before grilling or planning.',
+  'Call it on every plan revision, approach change, and result that does not fit.',
 ]
 const RULES: Record<AdvisorLevel, string[]> = { low: LOW, mid: MID, high: HIGH }
 
 /** The section text for a level. It adds to the advisor guidance already in the system prompt, never replaces it. */
 export function advisorText(level: AdvisorLevel): string {
   return ['# Advisor planning',
-    'If you have the built-in `advisor` tool (it takes no parameters), these calls are in addition to its default ones. This is not `mcp__helm__advisor`, which only sets a level and never reaches the reviewer.',
+    'If you have the built-in `advisor` tool (no parameters), these calls add to its defaults. Not `mcp__helm__advisor`, which only sets a level and never reaches the reviewer.',
     ...RULES[level].map(r => `- ${r}`),
-    'Planning is the main trigger. The person can say "stop advisor" to drop these extra calls.'].join('\n')
+    'Planning is the main trigger. "stop advisor" drops these extra calls.'].join('\n')
 }
 
 const storeKey = 'advisor'

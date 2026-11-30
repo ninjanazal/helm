@@ -5,7 +5,7 @@ import { workloadSet } from './workload'
 import { advisorSet } from './advisor'
 import { testingSet } from './testing'
 import { KNOW_READ, KNOW_WRITE, knowledgeSet } from './knowledge'
-import { deckOpenNow, deckReset, deckSet, deckTask } from './deck'
+import { deckData, deckOpenNow, deckReset, deckSet, deckTask } from './deck'
 import { tableTool } from './tables'
 
 /**
@@ -84,8 +84,9 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'knowledge',
     description:
-      'Project knowledge index (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
-      'vision (text), term (term, text; writes GLOSSARY.md).',
+      'Project knowledge graph and memory (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
+      'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
+      'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved).',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -96,6 +97,18 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         note: { type: 'string' },
         text: { type: 'string' },
         term: { type: 'string' },
+        node: { type: 'string' },
+        depth: { type: 'number' },
+        from: { type: 'string' },
+        to: { type: 'string' },
+        symbol: { type: 'string' },
+        decisions: { type: 'array', items: { type: 'object' } },
+        deadEnds: { type: 'array', items: { type: 'string' } },
+        open: { type: 'array', items: { type: 'string' } },
+        proposals: { type: 'object' },
+        vision: { type: 'string' },
+        direction: { type: 'string' },
+        session: { type: 'string' },
         tracked: { type: 'array', items: { type: 'string' } },
       },
     },
@@ -156,7 +169,10 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
   if (tool === 'mcp__helm__workload') return toolText(await workloadSet($, str(args.action)))
   if (tool === 'mcp__helm__advisor') return toolText(await advisorSet($, str(args.action)))
   if (tool === 'mcp__helm__testing') return toolText(await testingSet($, str(args.action)))
-  if (tool === 'mcp__helm__knowledge') return toolText(await knowledgeSet($, args))
+  if (tool === 'mcp__helm__knowledge') {
+    const feed = str(args.action) === 'retro' ? await deckData($).then(d => d.feed).catch(() => []) : undefined
+    return toolText(await knowledgeSet($, feed ? { ...args, feed } : args))
+  }
   if (tool === 'mcp__helm__table') return toolText(await tableTool($, args))
   if (tool === 'mcp__helm__set_task') {
     const prompt = str(args.prompt)?.trim()

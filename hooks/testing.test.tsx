@@ -8,7 +8,7 @@ test('testing: levels parse, every level has distinct text, off says no tests, t
   const t = (['off', 'light', 'thorough'] as const).map(testingText)
   expect(new Set(t).size).toBe(3)
   t.forEach(s => expect(s.startsWith('# Testing')).toBe(true))
-  expect(testingText('off')).toContain('Write no tests unless')
+  expect(testingText('off')).toContain('Write no tests unless asked')
   expect(testingText('thorough')).toContain('failing test first')
   expect(testingText('thorough')).toContain('full test suite')
 })

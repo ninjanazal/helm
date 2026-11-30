@@ -20,18 +20,17 @@ export const asLevel = (v: unknown): Level | undefined => {
 
 const RULES: Record<Level, string[]> = {
   off: [
-    'Write no tests unless the person asks for them.',
+    'Write no tests unless asked.',
     'Still run the existing checks a change could break.',
   ],
   light: [
-    'Add a test only where it guards risky logic: validation, parsing, state, security, money, a fixed bug.',
-    'Skip tests for trivial or declarative code.',
-    'Run the checks a change could break before declaring done.',
+    'Test only risky logic: validation, parsing, state, security, money, a fixed bug; skip trivial or declarative code.',
+    'Run the checks a change could break before done.',
   ],
   thorough: [
     'Write the failing test first for new behavior, then the code.',
-    'Cover edge cases and error paths; add a regression test for every bug you fix.',
-    'Run the full test suite before declaring done and report its result.',
+    'Cover edge cases and error paths; add a regression test per bug fixed.',
+    'Run the full test suite before done and report the result.',
   ],
 }
 

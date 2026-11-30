@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, addSkill, skillCommand, suggestSkills, AUTO_SKILLS, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
 import type { DeckData, FiveSample } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -563,15 +563,8 @@ test('suggestSkill: rules a-f, priority, used skills skipped', () => {
   expect(suggestSkill(pc, NOW)).toEqual({ name: 'mattpocock-skills:code-review', why: 'checks pass, unreviewed' })
   expect(suggestSkill({ ...pc, skills: [sk('mattpocock-skills:code-review', 0)] }, NOW)?.name).toBe('mattpocock-skills:code-review')
   expect(suggestSkill({ ...pc, skills: [sk('mattpocock-skills:code-review', NOW - 1000)] }, NOW)).toEqual({ name: 'helm:commit', why: 'checks pass, uncommitted' })
-  // e: grilled with a tracker -> to-spec; without one, nothing (f needs no skill used)
-  const g = sg({ task: 'x', tracker: true, skills: [sk('mattpocock-skills:grilling', 10)] })
-  expect(suggestSkill(g, NOW)).toEqual({ name: 'mattpocock-skills:to-spec', why: 'grilled, no spec yet' })
-  expect(suggestSkill({ ...g, tracker: false }, NOW)?.name).toBe('superpowers:writing-plans')
-  expect(suggestSkill({ ...g, skills: [sk('mattpocock-skills:grill-me', 10)] }, NOW)?.name).toBe('mattpocock-skills:to-spec')
-  // to-spec ran after t0 (outside the used window): not suggested again
-  expect(suggestSkill({ ...g, skills: [...g.skills, sk('mattpocock-skills:to-spec', 20)] }, NOW)).toBeUndefined()
   // f
-  expect(suggestSkill(sg({ task: 'x' }), NOW)).toEqual({ name: 'mattpocock-skills:grill-me', why: 'new task, not grilled' })
+  expect(suggestSkill(sg({ task: 'x' }), NOW)).toEqual({ name: 'mattpocock-skills:grilling', why: 'new task, not grilled' })
   expect(suggestSkill(sg({ task: 'x', skills: [{ name: 'helm:prompt', at: 0, via: 'tool' }] }), NOW)).toBeUndefined()
   // priority: failing test beats a new task and an edit
   expect(suggestSkill(sg({ task: 'x', feed: [T(1, 'bad')] }), NOW)?.name).toBe(DB)
@@ -581,6 +574,16 @@ test('suggestSkill: rules a-f, priority, used skills skipped', () => {
   expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)], skills: [dbg] }), NOW)?.why).toBe('edited, not verified')
   expect(suggestSkill(sg({ taskAt: 0, feed: [T(1, 'bad')], skills: [{ ...dbg, at: -1 }] }), NOW)?.why).toBe('tests failing')
   expect(suggestSkill(sg({ feed: [T(1, 'bad')], skills: [{ ...dbg, at: 100 }], running: true, skillsSince: 50 }), NOW)).toBeUndefined()
+})
+
+test('suggest: retro after commit with checks passing, and when context ≥ 80%', () => {
+  const retro = (d: DeckData) => suggestSkills(d, NOW).filter(x => x.name === 'retro')
+  const c = { at: 2, kind: 'run' as const, text: 'git commit', note: 'commit' }
+  expect(retro(sg({ feed: [T(1, 'good'), c] }))).toEqual([{ name: 'retro', why: 'commit landed, checks pass', auto: true }])
+  expect(retro(sg({ feed: [T(1, 'bad'), c] }))).toEqual([])
+  expect(retro(sg({ feed: [T(1, 'good')] }))).toEqual([])
+  expect(retro(sg({ ctx: { tokens: 90, window: 100 } }))).toEqual([{ name: 'retro', why: 'context near full', auto: true }])
+  expect(retro(sg({ feed: [T(1, 'good'), c], skills: [{ name: 'retro', at: 5, via: 'tool' }] }))).toEqual([])
 })
 
 test('skills: command names and the history list', () => {
@@ -606,9 +609,9 @@ test('deck: skills section sits between focus and usage and fits', () => {
   expect(deck(sg(), 46, 0, NOW).some(x => x.id === 'skills')).toBe(false)
 })
 
-test('suggestSkill: a skill used before taskAt does not stop grill-me', () => {
+test('suggestSkill: a skill used before taskAt does not stop grilling', () => {
   const old = { name: 'helm:prompt', at: 50, via: 'tool' as const }
-  expect(suggestSkill(sg({ task: 'x', taskAt: 100, skills: [old] }), NOW)?.name).toBe('mattpocock-skills:grill-me')
+  expect(suggestSkill(sg({ task: 'x', taskAt: 100, skills: [old] }), NOW)?.name).toBe('mattpocock-skills:grilling')
 })
 
 test('suggestSkill: a failing test from before taskAt does not trigger debugging', () => {
@@ -645,31 +648,35 @@ test('usage tail: agents item only when delegated > 0', () => {
 })
 
 test('suggestSkills: new rules, priority, cap of 3, auto flags', () => {
-  const sk = (name: string, at: number) => ({ name, at, via: 'tool' as const })
   const names = (x: Partial<DeckData>) => suggestSkills(sg(x), NOW).map(r => r.name)
-  expect(suggestSkills(sg({ task: 'x', skills: [sk('mattpocock-skills:grilling', 10)] }), NOW))
-    .toEqual([{ name: 'superpowers:writing-plans', why: 'grilled, no plan yet', auto: true }])
-  expect(names({ task: 'x', tracker: true, skills: [sk('mattpocock-skills:grilling', 10)] })).toEqual(['mattpocock-skills:to-spec'])
   expect(suggestSkills(sg({ feed: [E(5)] }), NOW)).toEqual([
     { name: 'superpowers:verification-before-completion', why: 'edited, not verified', auto: true },
     { name: 'mattpocock-skills:tdd', why: 'building, no test yet', auto: true },
   ])
   expect(names({ feed: [E(5), T(6, 'good')] })).not.toContain('mattpocock-skills:tdd')
   const C = { at: 7, kind: 'run' as const, text: 'git commit -m "x"', note: 'commit' }
-  expect(suggestSkills(sg({ feed: [C] }), NOW)).toEqual([{ name: 'mattpocock-skills:pr', why: 'committed, no PR body', auto: false }])
+  expect(suggestSkills(sg({ feed: [C] }), NOW)).toEqual([{ name: 'mattpocock-skills:pr', why: 'committed, no PR body', auto: true }])
   expect(names({ feed: [{ ...C, note: 'exit≠0', tone: 'bad' as const }] })).toEqual([])
-  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'mattpocock-skills:handoff', why: 'context near full', auto: false }])
+  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'mattpocock-skills:handoff', why: 'context near full', auto: true }, { name: 'retro', why: 'context near full', auto: true }])
   expect(names({ ctx: { window: 100, tokens: 79 } })).toEqual([])
-  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['mattpocock-skills:handoff'])
+  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['mattpocock-skills:handoff', 'retro'])
   const all = sg({ feed: [T(1, 'bad'), E(5), C], ctx: { window: 100, percent: 90 } })
   expect(suggestSkills(all, NOW).map(r => r.name)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
-  expect([...AUTO_SKILLS].sort()).toEqual(['mattpocock-skills:code-review', 'mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:tdd', 'superpowers:verification-before-completion', 'superpowers:writing-plans'])
+})
+
+test('suggestSkills: auto for every non-helm skill, even tdd at testing light; helm:commit stays manual', () => {
+  const tdd = suggestSkills(sg({ feed: [E(5)], testing: 'light' }), NOW).find(r => r.name === 'mattpocock-skills:tdd')
+  expect(tdd?.auto).toBe(true)
+  const sk = (name: string, at: number) => ({ name, at, via: 'tool' as const })
+  const T = { at: NOW - 3000, kind: 'test', text: 'make check', tone: 'good' } as DeckData['feed'][number]
+  const commit = suggestSkills(sg({ feed: [T], changes: { files: 1, added: 1, removed: 0 }, skills: [sk('mattpocock-skills:code-review', 1000)] }), NOW).find(r => r.name === 'helm:commit')
+  expect(commit?.auto).toBe(false)
 })
 
 test('suggestSkills: the testing level gates tdd', () => {
   const tdd = (testing?: 'off' | 'light' | 'thorough') => suggestSkills(sg({ feed: [E(5)], testing }), NOW).find(r => r.name === 'mattpocock-skills:tdd')
   expect(tdd('off')).toBeUndefined()
-  expect(tdd('light')?.auto).toBe(false)
+  expect(tdd('light')?.auto).toBe(true)
   expect(tdd('thorough')?.auto).toBe(true)
 })
 
@@ -709,7 +716,7 @@ test('skills section: auto suggestions render ⚡, manual ones →', () => {
   const rows = deck(sg({ feed: [E(5), { at: 7, kind: 'run' as const, text: 'git commit -m x', note: 'commit' }] }), 80, 0, NOW).find(x => x.id === 'skills')!.body.map(txtOf)
   expect(rows[0]).toBe('⚡ superpowers:verification-before-completion · auto · edited, not verified')
   expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:tdd'))).toBe(true)
-  expect(rows.some(r => r.startsWith('→ mattpocock-skills:pr · committed'))).toBe(true)
+  expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:pr · auto · committed'))).toBe(true)
 })
 
 test('knowStrip: one row, lit cell for 2000 ms, label, empty without stats or rows', () => {

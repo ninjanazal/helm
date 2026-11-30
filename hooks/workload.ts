@@ -25,22 +25,18 @@ const LEAN_LINE = 'Lean: answer first, no recap, smallest complete change, keep 
 export function workloadText(mode: Mode, lean = true): string | undefined {
   if (mode === 'off') return undefined
   const when = mode === 'always'
-    ? 'Delegate every implementation, exploration, test and doc unit: spawn each with the Agent tool, one agent per unit, and do not edit files yourself except to fix a unit that failed its check twice. You keep planning, decisions, review and the final verification.'
-    : 'Use judgement: delegate a unit when running it on a lighter model or lower effort is clearly cheaper and it can be briefed exactly (files, symbols, change, check command); otherwise do it inline.'
-  const model = mode === 'always'
-    ? 'Spawn each unit with the Agent tool and set both `model` and `effort`, relative to your own (the host): models rank haiku < sonnet < opus, effort low < medium < high < xhigh < max. A unit is never above the host on either, and at least one is strictly lower, so it is always cheaper. Pick the cheapest that can do it: mechanical edits (rename, move, boilerplate, tests from a spec) low on the ladder (e.g. haiku, low); units that read and judge code higher, still under the host. If nothing is cheaper than the host (haiku at low), do the unit inline.'
-    : 'A unit must cost less than you. Set both `model` and `effort` on each Agent call, relative to your own (the host): models rank haiku < sonnet < opus, effort low < medium < high < xhigh < max. Keep each never above the host and at least one strictly lower, so it is always cheaper. Pick the cheapest that can do it: mechanical edits (rename, move, boilerplate, tests from a spec) low on the ladder (e.g. haiku, low); units that read and judge code higher, still under the host. If nothing is cheaper than the host (haiku at low), do the unit inline.'
+    ? 'Delegate every implementation, exploration, test and doc unit: one Agent-tool agent per unit; edit no files yourself except to fix a unit that failed its check twice. Keep planning, decisions, review, final verification.'
+    : 'Delegate a unit only when a lighter model or lower effort is clearly cheaper and it can be briefed exactly; otherwise do it inline.'
+  const model = 'Set `model` and `effort` on each Agent call, relative to the host (you): models haiku < sonnet < opus, effort low < medium < high < xhigh < max. Never above the host on either; at least one strictly lower, so it is cheaper. Pick the cheapest that can: mechanical edits (rename, move, boilerplate, tests from a spec) low (e.g. haiku, low); units that read and judge code higher, under the host. If nothing is cheaper than the host (haiku at low), do it inline.'
   const rules = [
     when,
-    'The plan lists the model and effort for every unit, and the person approves the plan before any unit is dispatched.',
+    'The plan lists model and effort for every unit; the person approves it before dispatch.',
     model,
-    'Write each brief so a cheaper model needs no judgement: the exact files and symbols, the change to make (code or a precise description), and the command that proves it.',
-    `Brief each unit with only its goal, files and check${lean ? `, starting with "${LEAN_LINE}" (sub agents do not inherit this prompt)` : ''}.`,
+    `Brief each unit with ONLY its goal, files and check, so a cheaper model needs no judgement: exact files and symbols, the change (code or a precise description), the command that proves it${lean ? `; start with "${LEAN_LINE}" (sub agents lack this prompt)` : ''}.`,
     'Units never share a file; independent units run in parallel.',
-    'Review every result against its check. A unit that fails its check twice comes back to you; do not retry it blindly.',
+    'Review every result against its check. A unit failing twice comes back to you; no blind retries.',
   ]
-  return ['# Workload', 'Spend the cheaper model where it is enough.', ...rules.map(r => `- ${r}`),
-    'The person can say "stop delegating" to turn this off.'].join('\n')
+  return ['# Workload', ...rules.map(r => `- ${r}`), 'The person can say "stop delegating" to turn this off.'].join('\n')
 }
 
 const storeKey = 'workload'

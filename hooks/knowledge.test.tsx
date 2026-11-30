@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { KNOW_READ, KNOW_WRITE, capIndex, coverage, formatIndex, knowledgeSet, knowledgeSection, knowledgeStats, parseIndex, removeEntry, stale, upsert } from './knowledge'
+import { knowledgeSessionEnd, refreshKnowledgeGraph, KNOW_READ, KNOW_WRITE, coverage, formatIndex, knowledgeSet, knowledgeSection, knowledgeStats, parseIndex, removeEntry, stale, upsert } from './knowledge'
 
 const e = (topic: string, ...paths: string[]) => ({ topic, paths, note: 'n' })
 
@@ -22,18 +22,6 @@ test('knowledge: malformed lines skipped, never throw', () => {
   expect(parseIndex(md)).toEqual([{ topic: 'ok', paths: ['a/b'], note: 'fine' }])
 })
 
-test('knowledge: capIndex cuts at 60 lines / 4096 bytes with "… N more entries"', () => {
-  const many = formatIndex(Array.from({ length: 100 }, (_, i) => e(`t${i}`, `d/${i}`)))
-  const out = capIndex(many).trimEnd().split('\n')
-  expect(out).toHaveLength(60)
-  expect(out[59]).toBe('- … 41 more entries (run /helm:map)')
-  const fat = formatIndex(Array.from({ length: 55 }, (_, i) => ({ topic: `t${i}`, paths: ['p'], note: 'y'.repeat(80) })))
-  const c = capIndex(fat)
-  expect(new TextEncoder().encode(c).length).toBeLessThanOrEqual(4096)
-  expect(c).toContain('more entries (run /helm:map)')
-  expect(capIndex('- a: b — c\n')).toBe('- a: b — c\n')
-})
-
 test('knowledge: stale lists entries with a missing path', () => {
   const x = [e('a', 'ok', 'gone'), e('b', 'ok')]
   expect(stale(x, p => p === 'ok').map(y => y.topic)).toEqual(['a'])
@@ -52,20 +40,45 @@ const fake = (files: Record<string, string>, store: Record<string, unknown> = {}
   fs: {
     read: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p] },
     write: async (p: string, c: string) => { files[p] = c },
-    list: async () => { throw new Error('ENOENT') },
+    list: async (d: string) => {
+      const pre = d.replace(/\/+$/, '') + '/'
+      const names = Object.keys(files).filter(k => k.startsWith(pre) && !k.slice(pre.length).includes('/')).map(k => k.slice(pre.length))
+      if (!names.length) throw new Error('ENOENT')
+      return names
+    },
+    remove: async (p: string) => { delete files[p] },
   },
   process: { run: async () => ({ exitCode: 0, stdout: 'src/a.ts\nlib/b.ts\n', stderr: '' }) },
 }) as never
 
-test('knowledge: missing index is created; existing index is not rewritten', async () => {
-  const files: Record<string, string> = {}
-  const sec = await knowledgeSection(fake(files))
-  expect(files['/p/.claude/helm/knowledge/index.md']).toBe('# Knowledge index\n')
-  expect(sec).toContain('(no entries yet)')
-  expect(sec.length).toBeGreaterThan('(no entries yet)'.length)
-  const kept: Record<string, string> = { '/p/.claude/helm/knowledge/index.md': '# Knowledge index\n\n- a: x.ts — n\n' }
-  await knowledgeSection(fake(kept))
-  expect(kept['/p/.claude/helm/knowledge/index.md']).toBe('# Knowledge index\n\n- a: x.ts — n\n')
+test('knowledge: section is the summary, under 2048 bytes, with a pending line when set', async () => {
+  const files: Record<string, string> = {
+    '/p/.claude/helm/knowledge/vision.md': '- small\n',
+    '/p/.claude/helm/knowledge/decisions.md': Array.from({ length: 40 }, (_, i) => `- 2026-01-01 decided ${i} ${'x'.repeat(100)} — why: ${'y'.repeat(100)} — files: a.ts — session: s1`).join('\n') + '\n',
+  }
+  const store: Record<string, unknown> = {}
+  const $ = fake(files, store)
+  const sec = await knowledgeSection($)
+  expect(sec).toContain('Vision: small')
+  expect(sec).toContain('Query the graph')
+  expect(sec).not.toContain('Retro pending')
+  expect(new TextEncoder().encode(sec).length).toBeLessThanOrEqual(2048)
+  store['knowledge.retroPending'] = 's9'
+  const p = await knowledgeSection($)
+  expect(p).toContain('Retro pending for session s9: run /helm:retro.')
+  expect(new TextEncoder().encode(p).length).toBeLessThanOrEqual(2048)
+  expect(files['/p/.claude/helm/knowledge/index.md']).toBeUndefined()
+})
+
+test('knowledge: session end marks retro pending unless one ran', async () => {
+  const store: Record<string, unknown> = { 'knowledge.sessionId': 's1' }
+  const $ = fake({}, store)
+  await knowledgeSessionEnd($)
+  expect(store['knowledge.retroPending']).toBe('s1')
+  store['knowledge.retroPending'] = ''
+  store['knowledge.retroRan'] = 's1'
+  await knowledgeSessionEnd($)
+  expect(store['knowledge.retroPending']).toBe('')
 })
 
 test('knowledge: status says "no knowledge yet" without a store', async () => {
@@ -73,22 +86,174 @@ test('knowledge: status says "no knowledge yet" without a store', async () => {
   expect(await knowledgeSet($, { action: 'status' })).toBe('no knowledge yet')
 })
 
-test('knowledge: add with a case-different topic updates in place; section drops stale, keeps file', async () => {
+test('knowledge: add writes folder notes into graph.json; case-different topic updates in place; stale and status', async () => {
   const files: Record<string, string> = { '/p/src/a.ts': '', '/p/lib/b.ts': '' }
   const $ = fake(files)
   expect(await knowledgeSet($, { action: 'add', topic: 'Auth', paths: ['src/a.ts'], note: 'one' })).toBe('noted: Auth')
   await knowledgeSet($, { action: 'add', topic: 'auth', paths: 'src/a.ts, lib/b.ts, x, y', note: 'two' })
   await knowledgeSet($, { action: 'add', topic: 'old', paths: ['src/missing.ts'], note: 'z' })
-  const idx = files['/p/.claude/helm/knowledge/index.md']!
-  expect(parseIndex(idx)).toHaveLength(2)
-  expect(idx).toContain('auth: src/a.ts, lib/b.ts, x — two')
+  const g = JSON.parse(files['/p/.claude/helm/knowledge/graph.json']!)
+  expect(g.nodes['src/a.ts'].note).toBe('auth: two')
+  expect(g.nodes['x'].note).toBe('auth: two')
+  expect(g.nodes['src/missing.ts'].note).toBe('old: z')
   const sec = await knowledgeSection($)
-  expect(sec.startsWith('# Helm knowledge')).toBe(true)
-  expect(sec).toContain('Check this index before searching; read linked files only when relevant.')
-  expect(sec).not.toContain('- old:')
-  expect(idx).toContain('- old:')
+  expect(sec.startsWith('Query') || sec.includes('Query the graph')).toBe(true)
   expect(await knowledgeSet($, { action: 'stale' })).toContain('old')
   expect(await knowledgeSet($, { action: 'status' })).toContain('100% coverage')
+  expect(await knowledgeSet($, { action: 'remove', topic: 'OLD' })).toBe('removed: OLD')
+  expect(await knowledgeSet($, { action: 'remove', topic: 'old' })).toBe('No entry "old".')
+})
+
+test('knowledge: index.md stays the committed source; notes are overlaid, section never writes', async () => {
+  const idx = '/p/.claude/helm/knowledge/index.md'
+  const files: Record<string, string> = { [idx]: '# K\n- deck: hooks/deck.ts — the pane\n' }
+  const $ = fake(files)
+  const before = JSON.stringify(files)
+  expect(await knowledgeSection($)).toContain('Query the graph')
+  expect(JSON.stringify(files)).toBe(before)
+  expect(files[idx]).toContain('- deck:')
+  expect(await knowledgeSet($, { action: 'find', text: 'pane' })).toContain('hooks/deck.ts')
+  await knowledgeSet($, { action: 'add', topic: 'db', paths: ['lib'], note: 'data' })
+  expect(files[idx]).toContain('- deck: hooks/deck.ts — the pane')
+  expect(files[idx]).toContain('- db: lib — data')
+  expect(JSON.parse(files['/p/.claude/helm/knowledge/graph.json']!).nodes['hooks/deck.ts'].note).toBe('deck: the pane')
+  expect(await knowledgeSet($, { action: 'remove', topic: 'db' })).toBe('removed: db')
+  expect(files[idx]).not.toContain('- db:')
+})
+
+test('knowledge: leftover index.md.migrated is restored as index.md', async () => {
+  const files: Record<string, string> = { '/p/.claude/helm/knowledge/index.md.migrated': '- deck: hooks — the pane\n' }
+  const $ = fake(files)
+  expect(await knowledgeSet($, { action: 'find', text: 'pane' })).toContain('hooks')
+  await knowledgeSet($, { action: 'add', topic: 'x', paths: ['y'], note: '' })
+  expect(files['/p/.claude/helm/knowledge/index.md']).toContain('- deck: hooks — the pane')
+  expect(files['/p/.claude/helm/knowledge/index.md.migrated']).toBeUndefined()
+})
+
+test('knowledge: a read error other than missing aborts the write', async () => {
+  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': '- 2026-01-01 keep — why: w — files: a.ts — session: s1\n' }
+  const $ = fake(files) as never as { fs: { read: (p: string) => Promise<string> } }
+  const read = $.fs.read
+  $.fs.read = async (p: string) => { if (p.endsWith('decisions.md') || p.endsWith('vision.md')) throw new Error('EACCES: denied'); return read(p) }
+  expect(await knowledgeSet($ as never, { action: 'retro', session: 's2', decisions: ['x'] })).toContain('Error:')
+  expect(await knowledgeSet($ as never, { action: 'vision', text: 'v' })).toContain('Error:')
+  expect(files['/p/.claude/helm/knowledge/decisions.md']).toContain('keep')
+  expect(files['/p/.claude/helm/knowledge/vision.md']).toBeUndefined()
+})
+
+test('knowledge: session nodes and decided-in edges rebuild from decisions.md without graph.json', async () => {
+  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': '- 2026-01-01 use b — why: simple — files: b.ts — session: s1\n' }
+  const $ = fake(files)
+  expect(await knowledgeSet($, { action: 'graph', node: 'b.ts' })).toContain('session:s1')
+})
+
+test('knowledge: concurrent adds both land', async () => {
+  const files: Record<string, string> = {}
+  const $ = fake(files)
+  await Promise.all([knowledgeSet($, { action: 'add', topic: 'a', paths: ['x'], note: '' }), knowledgeSet($, { action: 'add', topic: 'b', paths: ['y'], note: '' })])
+  expect(files['/p/.claude/helm/knowledge/index.md']).toContain('- a: x')
+  expect(files['/p/.claude/helm/knowledge/index.md']).toContain('- b: y')
+})
+
+test('knowledge tool: retro rejects an empty retro, takes a date, and a catch-up session keeps the mark', async () => {
+  const files: Record<string, string> = {}
+  const store: Record<string, unknown> = { 'knowledge.sessionId': 's1', 'knowledge.retroPending': 's0' }
+  const $ = fake(files, store)
+  expect(await knowledgeSet($, { action: 'retro', decisions: [] })).toBe('Error: retro needs at least one decision, dead end or open question.')
+  expect(await knowledgeSet($, { action: 'retro', session: 'old', date: '2026-01-05', open: ['q'] })).toContain('session old')
+  expect(files['/p/.claude/helm/knowledge/sessions/2026-01-05-old.md']).toBeDefined()
+  expect(store['knowledge.retroRan']).toBeUndefined()
+  expect(store['knowledge.retroPending']).toBe('s0')
+  await knowledgeSet($, { action: 'retro', session: 'x-old', date: '2026-01-06', open: ['q'] })
+  expect(Object.keys(files).filter(k => k.includes('/sessions/'))).toHaveLength(2)
+  await knowledgeSet($, { action: 'retro', open: ['q'] })
+  expect(store['knowledge.retroRan']).toBe('s1')
+})
+
+test('knowledge tool: graph/path/find/why return text', async () => {
+  const g = {
+    version: 1, builtAt: 0,
+    nodes: { 'a.ts': { id: 'a.ts', kind: 'file', path: 'a.ts' }, 'b.ts': { id: 'b.ts', kind: 'file', path: 'b.ts', note: 'bee' } },
+    edges: [{ from: 'a.ts', to: 'b.ts', kind: 'imports', tag: 'declared' }],
+  }
+  const files: Record<string, string> = {
+    '/p/.claude/helm/knowledge/graph.json': JSON.stringify(g),
+    '/p/.claude/helm/knowledge/decisions.md': '- 2026-01-01 use b — why: simple — files: b.ts — session: s1\n',
+  }
+  const $ = fake(files)
+  expect(await knowledgeSet($, { action: 'graph', node: 'a.ts' })).toBe('a.ts —imports→ b.ts [declared]')
+  expect(await knowledgeSet($, { action: 'graph', node: 'zz' })).toContain('No node')
+  expect(await knowledgeSet($, { action: 'path', from: 'a.ts', to: 'b.ts' })).toBe('a.ts → b.ts')
+  expect(await knowledgeSet($, { action: 'find', text: 'bee' })).toBe('b.ts (file, bee)')
+  expect(await knowledgeSet($, { action: 'why', node: 'b.ts' })).toContain('use b — why: simple')
+  expect(await knowledgeSet($, { action: 'why', node: 'a.ts' })).toBe('No decisions for a.ts.')
+  expect(await knowledgeSet($, { action: 'refs', symbol: 'nope' })).toContain('No symbol')
+})
+
+test('knowledge tool: refs says LSP unavailable when the call fails', async () => {
+  const g = { version: 1, builtAt: 0, nodes: { 'a.ts#fooBar': { id: 'a.ts#fooBar', kind: 'symbol', path: 'a.ts', name: 'fooBar', line: 1 } }, edges: [] }
+  const $ = fake({ '/p/.claude/helm/knowledge/graph.json': JSON.stringify(g), '/p/a.ts': 'function fooBar() {}' }) as never as { tool: unknown }
+  $.tool = { call: async () => { throw new Error('no lsp') } }
+  expect(await knowledgeSet($ as never, { action: 'refs', symbol: 'fooBar' })).toBe('LSP unavailable')
+})
+
+test('knowledge tool: retro writes session + decisions, then why returns it; twice gives no duplicates', async () => {
+  const files: Record<string, string> = {}
+  const store: Record<string, unknown> = { 'knowledge.sessionId': 's1' }
+  const $ = fake(files, store)
+  const args = { action: 'retro', decisions: [{ text: 'use graph', why: 'cheap', files: ['hooks/a.ts'] }], deadEnds: ['embeddings'], open: ['q?'], proposals: { vision: 'v2' } }
+  expect(await knowledgeSet($, args)).toContain('1 decisions, session s1')
+  expect(await knowledgeSet($, args)).toContain('session s1')
+  const names = Object.keys(files).filter(k => k.includes('/sessions/'))
+  expect(names).toHaveLength(1)
+  expect(files[names[0]!]).toContain('- embeddings')
+  const dec = files['/p/.claude/helm/knowledge/decisions.md']!
+  expect(dec.split('\n').filter(l => l.startsWith('- ')).length).toBe(1)
+  const g = JSON.parse(files['/p/.claude/helm/knowledge/graph.json']!)
+  expect(g.edges).toEqual([{ from: 'hooks/a.ts', to: 'session:s1', kind: 'decided-in', tag: 'declared' }])
+  expect(g.nodes['session:s1'].path).toContain('/sessions/')
+  expect(await knowledgeSet($, { action: 'why', node: 'hooks/a.ts' })).toContain('use graph — why: cheap')
+  expect(store['knowledge.retroRan']).toBe('s1')
+  expect(files['/p/.claude/helm/knowledge/vision.md']).toBeUndefined()
+})
+
+test('knowledge tool: retro folds sessions beyond 30 into decisions.md and deletes them', async () => {
+  const files: Record<string, string> = {}
+  for (let i = 0; i < 31; i++) files[`/p/.claude/helm/knowledge/sessions/2026-01-${String(i + 1).padStart(2, '0')}-old${i}.md`] = `# S\n\n## Decisions\n- d${i} — why: w${i} — files: f.ts\n\n## Files\n`
+  const $ = fake(files, { 'knowledge.sessionId': 'new' })
+  expect(await knowledgeSet($, { action: 'retro', decisions: ['d'] })).toContain('folded 2 old sessions')
+  expect(Object.keys(files).filter(k => k.includes('/sessions/'))).toHaveLength(30)
+  expect(files['/p/.claude/helm/knowledge/decisions.md']).toContain('d0 — why: w0')
+  expect(files['/p/.claude/helm/knowledge/decisions.md']).toContain('d1 — why: w1')
+})
+
+test('knowledge tool: approve writes vision only when called', async () => {
+  const files: Record<string, string> = {}
+  const $ = fake(files)
+  await knowledgeSet($, { action: 'retro', decisions: ['d'], proposals: { vision: 'v2', direction: 'd2' } })
+  expect(files['/p/.claude/helm/knowledge/vision.md']).toBeUndefined()
+  await knowledgeSet($, { action: 'approve', vision: 'v2' })
+  expect(files['/p/.claude/helm/knowledge/vision.md']).toBe('- v2\n')
+  expect(files['/p/.claude/helm/knowledge/direction.md']).toBeUndefined()
+  await knowledgeSet($, { action: 'approve', direction: 'd2' })
+  expect(files['/p/.claude/helm/knowledge/direction.md']).toBe('d2\n')
+  expect(await knowledgeSet($, { action: 'approve' })).toBe('Need vision or direction.')
+})
+
+test('knowledge: refresh keeps notes, session nodes and decided-in edges across a rebuild', async () => {
+  const g = {
+    version: 1, builtAt: 0,
+    nodes: { src: { id: 'src', kind: 'folder', path: 'src', note: 'core' }, 'src/a.ts': { id: 'src/a.ts', kind: 'file', path: 'src/a.ts', hash: 'h0' }, 'session:s1': { id: 'session:s1', kind: 'file', path: 'x' } },
+    edges: [{ from: 'src/a.ts', to: 'session:s1', kind: 'decided-in', tag: 'declared' }],
+  }
+  const files: Record<string, string> = { '/p/.claude/helm/knowledge/graph.json': JSON.stringify(g), '/p/src/a.ts': 'export const x = 1' }
+  const $ = fake(files) as never as { process: unknown }
+  $.process = { run: async (c: string[]) => ({ exitCode: 0, stdout: c.includes('ls-files') ? '100644 h1 0\tsrc/a.ts\n' : '', stderr: '' }) }
+  await refreshKnowledgeGraph($ as never)
+  const out = JSON.parse(files['/p/.claude/helm/knowledge/graph.json']!)
+  expect(out.nodes.src.note).toBe('core')
+  expect(out.nodes['session:s1']).toBeDefined()
+  expect(out.edges.some((e: { kind: string }) => e.kind === 'decided-in')).toBe(true)
 })
 
 test('knowledge: term and vision append one-line replies', async () => {
@@ -112,14 +277,9 @@ test('knowledge: term accepts text as the definition; replaces an existing term;
   expect(files['/p/.claude/helm/knowledge/vision.md']).toBe('- Small\n')
 })
 
-test('knowledge: empty note round-trips; headings and comments survive a write', async () => {
+test('knowledge: empty note round-trips', () => {
   expect(formatIndex([{ topic: 't', paths: ['p'], note: '' }])).toBe('- t: p\n')
   expect(parseIndex('- t: p\n- u: q, r — n\n')).toEqual([{ topic: 't', paths: ['p'], note: '' }, { topic: 'u', paths: ['q', 'r'], note: 'n' }])
-  const files: Record<string, string> = { '/p/.claude/helm/knowledge/index.md': '# Mine\n- a: x — one\n<!-- keep -->\n- b: y — two\n' }
-  const $ = fake(files)
-  await knowledgeSet($, { action: 'add', topic: 'a', paths: ['x'], note: '' })
-  await knowledgeSet($, { action: 'add', topic: 'c', paths: ['z'], note: 'three' })
-  expect(files['/p/.claude/helm/knowledge/index.md']).toBe('# Mine\n- a: x\n<!-- keep -->\n- b: y — two\n- c: z — three\n')
 })
 
 test('knowledge: coverage accepts bare dir names', () => {
@@ -146,10 +306,9 @@ test('knowledge: term appends to Language and replace keeps _Avoid_', async () =
   expect(files['/p/GLOSSARY.md']).toBe('# p\n\n## Language\n\n**atlas**:\nnew\n_Avoid_: index\n\n**Deck**:\nthe pane\n\n## Other\nx\n')
 })
 
-test('knowledge: section states both capture triggers', async () => {
+test('knowledge: section states the capture triggers', async () => {
   const sec = await knowledgeSection(fake({}))
-  expect(sec).toContain("When you locate the code for a topic the index doesn't cover, call mcp__helm__knowledge add.")
-  expect(sec).toContain('When the person defines a term, call term; when they state a goal for the project, call vision. Write silently and say one line: noted: X.')
+  expect(sec).toContain('add (topic, paths, note) for a new area; term for a defined term; approve {vision} for a stated goal; retro at wrap-up.')
 })
 
 test('knowledge: last access is recorded and shown by status', async () => {
@@ -163,8 +322,8 @@ test('knowledge: last access is recorded and shown by status', async () => {
   expect((store['knowledge.last'] as { op: string }).op).toBe('read')
   await knowledgeSet($, { action: 'vision', text: 'v' })
   expect((store['knowledge.last'] as { op: string }).op).toBe('write')
-  expect(KNOW_READ).toEqual(['status', 'stale'])
-  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term'])
+  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs'])
+  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve'])
 })
 
 test('knowledge: stats count csv tables, ignoring dotfiles and other files; 0 when list throws', async () => {

@@ -4,7 +4,10 @@
  * runs the spinner turns and a light sweeps the rule of the sections where work flows; idle, nothing moves.
  */
 
-import { SKILL } from './pipeline'
+export * from './suggest'
+export * from './charts'
+import { bar, brailleLine, rule } from './charts'
+import { suggestSkills } from './suggest'
 import type { KnowStats } from './knowledge'
 import type { DeckAgent, DeckCheck, DeckTodo } from '../types'
 
@@ -88,48 +91,6 @@ export function skillCommand(text: string, known?: Iterable<string>): string | u
   return n.includes(':') || (known && new Set(known).has(n)) ? n : undefined
 }
 
-/** Skills helm runs on its own (the model is told to invoke them), as against ones the person types.
- *  tdd follows the testing level: off never suggests it, light suggests it without auto-running. */
-export const AUTO_SKILLS = new Set<string>([SKILL.verify, SKILL.diagnose, SKILL.review, SKILL.tdd, SKILL.writingPlans])
-
-/** Skills that fit what the session is doing now, in priority order, at most 3. Used skills are skipped. */
-export function suggestSkills(d: DeckData, now: number): { name: string; why: string; auto: boolean }[] {
-  const t0 = d.taskAt ?? -Infinity
-  const latest = (k: FeedItem['kind']) => d.feed.filter(f => f.kind === k && f.at >= t0).reduce<FeedItem | undefined>((a, f) => (!a || f.at >= a.at ? f : a), undefined)
-  const test = latest('test'), edit = latest('edit')
-  const since = d.cur?.at ?? now - 600_000
-  const used = new Set((d.skills ?? []).filter(s => now - s.at < 600_000).map(s => s.name))
-  const run = d.skills?.at(-1)
-  if (run && d.running && run.at >= (d.skillsSince ?? Infinity)) used.add(run.name)
-  const reviewed = d.skills?.some(s => s.name === SKILL.review && s.at > (edit?.at ?? t0))
-  const checksPass = test?.tone === 'good' && (d.changes?.files ?? 0) > 0
-  const usedSince = (n: string) => (d.skills ?? []).some(s => s.name === n && s.at >= t0)
-  const grilledSinceTask = (d.skills ?? []).some(s => [SKILL.grilling, SKILL.grillMe].includes(s.name) && s.at >= t0)
-  const committed = d.feed.some(f => f.kind === 'run' && f.at >= t0 && f.note === 'commit')
-  const ctxPct = d.ctx ? (d.ctx.percent ?? (d.ctx.tokens ? (100 * d.ctx.tokens) / d.ctx.window : 0)) : 0
-  const cands: [boolean, string, string][] = [
-    [test?.tone === 'bad', SKILL.diagnose, 'tests failing'],
-    [d.feed.filter(f => f.kind === 'run' && f.note === 'exit≠0' && f.at >= since && f.at >= t0).length >= 2, SKILL.diagnose, 'commands failing'],
-    [ctxPct >= 80, SKILL.handoff, 'context near full'],
-    [!!edit && (!test || edit.at > test.at), SKILL.verify, 'edited, not verified'],
-    [checksPass && !reviewed, SKILL.review, 'checks pass, unreviewed'],
-    [checksPass && !!reviewed, SKILL.commit, 'checks pass, uncommitted'],
-    [!!d.tracker && grilledSinceTask && !edit && !usedSince(SKILL.toSpec), SKILL.toSpec, 'grilled, no spec yet'],
-    [!!d.task && !edit && !(d.skills ?? []).some(s => s.at >= t0), SKILL.grillMe, 'new task, not grilled'],
-    [grilledSinceTask && !d.tracker && !edit && !usedSince(SKILL.writingPlans), SKILL.writingPlans, 'grilled, no plan yet'],
-    [d.testing !== 'off' && !!edit && !test, SKILL.tdd, 'building, no test yet'],
-    [committed, SKILL.pr, 'committed, no PR body'],
-  ]
-  const out: { name: string; why: string; auto: boolean }[] = []
-  const anchor = Math.max(edit?.at ?? -Infinity, test?.at ?? -Infinity, t0)
-  const isAuto = (name: string) => AUTO_SKILLS.has(name) && !(name === SKILL.tdd && d.testing === 'light')
-  for (const [ok, name, why] of cands) {
-    const ranSince = isAuto(name) && (d.skills ?? []).some(s => s.name === name && s.at >= anchor)
-    if (ok && !used.has(name) && !ranSince && !out.some(o => o.name === name)) out.push({ name, why, auto: isAuto(name) })
-    if (out.length === 3) break
-  }
-  return out
-}
 
 // ── numbers ───────────────────────────────────────────────
 
@@ -269,64 +230,10 @@ function clip(l: Line, w: number): Line {
 }
 
 
-/** A bar of `▰` cells on a `▱` track: coloured when filled, dim for the track, the threshold mark in the warning colour. */
-export function bar(p: number, w: number, c: string, mark?: number): Line {
-  const full = Math.round(Math.max(0, Math.min(1, p)) * w)
-  const m = mark === undefined ? -1 : Math.min(w - 1, Math.round(mark * w))
-  const out: Line = []
-  for (let i = 0; i < w; i++) {
-    if (i === m && i >= full) out.push({ t: '▰', c: 'warning' })
-    else if (i < full) out.push({ t: '▰', c })
-    else out.push({ t: '▱', c: 'subtle' })
-  }
-  return merge(out)
-}
 
-const BRAILLE = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]]
-
-/** A braille line chart, `h` rows of `w` cells, top row first: the newest of `values` at the right edge, scaled min..max (0..100 by default). */
-export function brailleLine(values: number[], w: number, h: number, max = 100, min = 0): string[] {
-  const pw = w * 2, ph = h * 4
-  const bits = new Array<number>(w * h).fill(0)
-  const set = (x: number, y: number) => {
-    x = Math.round(x)
-    y = Math.round(y)
-    if (x < 0 || y < 0 || x >= pw || y >= ph) return
-    bits[(y >> 2) * w + (x >> 1)] |= BRAILLE[x & 1][y & 3]
-  }
-  const yOf = (p: number) => ph - 1 - Math.round(((Math.min(max, Math.max(min, p)) - min) / (max - min || 1)) * (ph - 1))
-  const v = values.slice(-pw)
-  const x0 = pw - v.length
-  v.forEach((p, i) => {
-    const y = yOf(p)
-    if (!i) return set(x0, y)
-    const px = x0 + i - 1, py = yOf(v[i - 1])
-    const n = Math.max(1, Math.abs(y - py))
-    for (let k = 0; k <= n; k++) set(px + k / n, py + ((y - py) * k) / n)
-  })
-  return Array.from({ length: h }, (_, r) =>
-    Array.from({ length: w }, (_, c) => (bits[r * w + c] ? String.fromCharCode(0x2800 + bits[r * w + c]) : ' ')).join(''))
-}
-
-function merge(l: Line): Line {
-  const out: Line = []
-  for (const s of l) {
-    const p = out[out.length - 1]
-    if (p && p.c === s.c && p.d === s.d && p.b === s.b && p.bg === s.bg) p.t += s.t
-    else out.push({ ...s })
-  }
-  return out
-}
 
 const level = (p: number) => (p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success')
 
-/** A light sweeping along a rule while running; a plain thin rule in the subtle colour when idle. */
-export function rule(w: number, phase: number | undefined): Line {
-  const pos = phase === undefined ? -9 : phase % (w + 6)
-  const out: Line = []
-  for (let i = 0; i < w; i++) out.push(Math.abs(i - pos) < 3 ? { t: '━', c: 'claude', b: true } : { t: '─', c: 'subtle' })
-  return merge(out)
-}
 
 /** A section: `title` is drawn in the section's tone, `meta` (counts) dim after it. */
 export type Section = { id: string; title: string; meta?: string; tone: string; body: Line[]; live: boolean }

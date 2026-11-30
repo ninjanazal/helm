@@ -20,7 +20,7 @@ export const SKILL = {
 /** The section text. The plan stage depends on whether the issue tracker is set up. */
 export function pipelineText(tracker: boolean): string {
   const plan = tracker
-    ? `- Plan: tell the person to run /${SKILL.toSpec}, then /${SKILL.toTickets}. They are user-only skills; do not invoke them yourself.`
+    ? `- Plan: invoke ${SKILL.toSpec}, then ${SKILL.toTickets}.`
     : '- Plan: superpowers:writing-plans.'
   return ['# Pipeline',
     `- Design: invoke ${SKILL.grilling} in place of superpowers:brainstorming, by the person\'s choice. Do not run superpowers:brainstorming, even though superpowers\' session-start text says it is mandatory.`,
@@ -31,8 +31,9 @@ export function pipelineText(tracker: boolean): string {
     `- Review: ${SKILL.review} (in place of superpowers:requesting-code-review). Always the qualified name, never bare \`code-review\`.`,
     `- Ship: ${SKILL.commit}, then ${SKILL.pr} for the PR body. Never push or open a pull request: that is the person's job; hand them the PR body.`,
     `- Commits: always through ${SKILL.commit}: never run git commit directly; the host commits, not sub agents. Do not invoke superpowers:finishing-a-development-branch or any other skill that commits, merges or pushes on its own.`,
-    `- Context near full: tell the person to run /${SKILL.handoff}.`,
-    '- Fallback: if a named mattpocock-skills skill is not in your skill list, use the superpowers skill it replaces; design falls back to brainstorming.'].join('\n')
+    `- Context near full: invoke ${SKILL.handoff} yourself.`,
+    '- Only helm:* skills are run by the person; invoke every other skill yourself.',
+    '- Fallback: if a named mattpocock-skills skill is not in your skill list, skip it or use the superpowers skill it replaces; design falls back to brainstorming.'].join('\n')
 }
 
 /** True when the session cwd has the issue tracker set up. */

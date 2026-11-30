@@ -19,6 +19,7 @@ If no `mattpocock-skills:*` skills are in your skill list, add one line after it
 | `/helm:workload [off \| sometimes \| always]` | How much work the host hands to cheaper sub agents. `off`: never. `sometimes` (default): a unit goes to a cheaper model or lower effort only where it is clearly cheaper and can be briefed exactly. `always`: every unit (implementation, exploration, tests, docs) goes to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper), while the host plans, reviews and verifies. Non-off modes list model and effort per unit for approval before dispatch. The deck chip shows the measured share, e.g. `25% delegated`. Applies from the next session, `/clear` or compaction. A project can pin it in `.claude/helm/workload`. |
 | `/helm:advisor [low \| mid \| high]` | How often the model consults the built-in advisor, with planning as the main trigger. `low`: also on the drafted plan. `mid` (default): plus plan changes and before done. `high`: plus before planning starts, every plan revision and when results do not fit. Applies from the next session, `/clear` or compaction. A project can pin it in `.claude/helm/advisor`. |
 | `/helm:map [topic]` | Map the repo into the knowledge index in `.claude/helm/knowledge/`: one line per area (path and purpose), with the glossary and vision kept in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries. |
+| `/helm:retro` | Record this session's decisions (with why), dead ends, open questions and vision or direction proposals in `.claude/helm/knowledge/`. Catches up on up to 3 earlier sessions. Approves proposals only after you say yes. |
 | `/helm:commit [--dry]` | Commit the staged changes: `type(scope): subject`, bulleted body, no attribution lines. `--dry` only shows the message. |
 | `/helm:help` | This guide. |
 
@@ -33,13 +34,15 @@ helm's system prompt routes each stage to a skill. superpowers and mattpocock-sk
 | Stage | Skill |
 | --- | --- |
 | Design | `mattpocock-skills:grilling` |
-| Plan | `superpowers:writing-plans`, or `/mattpocock-skills:to-spec` then `/mattpocock-skills:to-tickets` when the repo's tracker is set up |
+| Plan | `superpowers:writing-plans`, or `mattpocock-skills:to-spec` then `mattpocock-skills:to-tickets` (the model runs them) when the repo's tracker is set up |
 | Build | `superpowers:subagent-driven-development` or `superpowers:executing-plans`, with `mattpocock-skills:tdd` |
 | Bug | `mattpocock-skills:diagnosing-bugs` |
 | Before done | `superpowers:verification-before-completion` |
 | Review | `mattpocock-skills:code-review` |
 | Ship | `helm:commit`, then `mattpocock-skills:pr` |
-| Context near full | `/mattpocock-skills:handoff` (run by you) |
+| Context near full | `mattpocock-skills:handoff` (the model runs it) |
+
+Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
 
 `i-have-adhd` is optional: `make setup PIECES=adhd`. helm never turns it on; it stays off until you run `/i-have-adhd`.
 
