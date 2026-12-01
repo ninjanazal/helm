@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>helm deck redesign: 10 options</title>
+<style>
+  :root { --bg:#e4e4e8; --pane:#f4f4f4; --line:#d6d6da; --text:#2a2a2e; --dim:#77777f;
+    --claude:#c8623f; --success:#2e7d3e; --warning:#9a7221; --error:#c0392b; --suggestion:#5462d6; --subtle:#b4b4ba; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; padding:24px 24px 150px; }
+  header { max-width:1500px; margin:0 auto 20px; display:flex; flex-wrap:wrap; gap:12px 24px; align-items:end; justify-content:space-between; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  header p { margin:0 0 4px; color:var(--dim); max-width:780px; }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px; }
+  button { background:#fff; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--claude); color:var(--claude); }
+  main { max-width:1500px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap:20px; }
+  .card { display:block; cursor:pointer; }
+  .card input { position:absolute; opacity:0; pointer-events:none; }
+  .card h2 { font-size:15px; margin:0 0 2px; display:flex; gap:8px; align-items:baseline; }
+  .card h2 .n { color:var(--claude); }
+  .card .note { color:var(--dim); font-size:13px; margin:0 0 8px; min-height:3.9em; }
+  .pane { height:770px; display:flex; flex-direction:column; justify-content:space-between; background:var(--pane);
+    border-left:2px solid #6b78f0; padding:12px 14px; overflow:hidden; box-shadow:0 1px 3px #0001; outline:2px solid transparent; }
+  .card:has(input:checked) .pane { outline-color:var(--claude); }
+  .card:has(input:checked) h2::after { content:"✔ picked"; color:var(--claude); font-size:12px; margin-left:auto; }
+  pre { margin:0; font:13px/1.32 "JetBrains Mono", "DejaVu Sans Mono", monospace; color:var(--text); }
+  .c-claude{color:var(--claude)} .c-success{color:var(--success)} .c-warning{color:var(--warning)} .c-error{color:var(--error)}
+  .c-suggestion{color:var(--suggestion)} .c-subtle{color:var(--subtle)} .c-dim{color:var(--dim)} .c-text{color:var(--text)}
+  .b { font-weight:700; }
+  .inv { color:#fff !important; }
+  .inv.c-claude{background:var(--claude)} .inv.c-suggestion{background:var(--suggestion)} .inv.c-warning{background:var(--warning)}
+  .inv.c-subtle{background:var(--subtle)} .inv.c-success{background:var(--success)} .inv.c-error{background:var(--error)}
+  #bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:12px 24px; display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; box-shadow:0 -2px 8px #0002; }
+  #bar label { color:var(--dim); font-size:13px; }
+  #bar select, #bar input[type=text] { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  #bar input[type=text] { flex:1; min-width:220px; }
+  #out { font-weight:600; color:var(--claude); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Deck redesign: 10 options</h1>
+    <p>Every card is the whole pane at real size (~42 columns). Same data in all ten. Fixed in every option: the task title is a short outcome (not the prompt's first words), calm is centred, and <b>live is pinned to the bottom with the last 10 operations</b>. What changes: the title block, the model + modes panel, and the bottom (pipeline, tools bar). The first two choices you already made (polished thirds, labelled counts) are the baseline in 1, 2, 3, 6 and 8; 4, 5, 7, 9 and 10 try the alternatives.</p>
+    <p>Pick one card, or mix: use the bar at the bottom to take the title, modes and bottom parts from different options. Skills, agents and usage panels are unchanged and collapsed to one line here.</p>
+  </div>
+  <div class="ctl" id="ctl">
+    <button data-s="auto" aria-pressed="true">Auto</button>
+    <button data-s="thinking" aria-pressed="false">Thinking</button>
+    <button data-s="tool" aria-pressed="false">Tool</button>
+    <button data-s="waiting" aria-pressed="false">Waiting</button>
+    <button data-s="idle" aria-pressed="false">Idle</button>
+    <button id="pause" aria-pressed="false">Pause</button>
+  </div>
+</header>
+<main id="grid"></main>
+<div id="bar">
+  <span id="out">Nothing picked yet</span>
+  <label>Title <select id="selHead"></select></label>
+  <label>Modes <select id="selModes"></select></label>
+  <label>Bottom <select id="selBottom"></select></label>
+  <input type="text" id="note" placeholder="Notes (optional): what to change in your pick">
+  <button id="copy">Copy my answer</button>
+</div>
+<script>
+const W = 42
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const L = s => [...s].length
+const lw = l => l.reduce((n, x) => n + L(x[0]), 0)
+const sp = n => ' '.repeat(Math.max(0, n))
+const ctr = l => { const p = (W - lw(l)) >> 1; return p > 0 ? [[sp(p), ''], ...l] : l }
+const block = ls => { const m = Math.max(...ls.map(lw)); const p = (W - m) >> 1; return ls.map(l => [[sp(p), ''], ...l]) }
+const padTo = (l, n) => [...l, [sp(n - lw(l)), '']]
+const fit = (s, n) => L(s) > n ? [...s].slice(0, n - 1).join('') + '…' : s
+const meter = (v, max, c) => [['▰'.repeat(v), c], ['▱'.repeat(max - v), 'c-subtle']]
+const dots = (v, max, c) => [['●'.repeat(v), c], ['○'.repeat(max - v), 'c-subtle']]
+const D = { title: 'Redesign deck panels', time: '4h 02m', turns: 36, branch: 'feat/deck-tool-mix-strip', edited: 1, model: 'sonnet-5-5', effort: 3, effortName: 'high' }
+const M = [
+  { k: 'lean', short: 'lean', g: '⚡', v: 2, all: ['off', 'lite', 'full'] },
+  { k: 'workload', short: 'work', g: '⇉', v: 2, all: ['off', 'some', 'always'], extra: '81% delegated' },
+  { k: 'testing', short: 'test', g: '✔', v: 1, all: ['off', 'light', 'thorough'] },
+  { k: 'advisor', short: 'adv', g: '✦', v: 2, all: ['low', 'mid', 'high'], extra: 'opus' },
+  { k: 'calm', short: 'calm', g: '☾', v: 1, all: ['off', 'on'] },
+]
+const lvlC = m => m.v === 0 ? 'c-subtle' : m.v === m.all.length - 1 ? 'c-success' : 'c-warning'
+const spin = (f, st) => st === 'idle' ? '○' : '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[f % 10]
+const GLYPH = { reading: '≡', editing: '✎', searching: '⌕', running: '›_', testing: '✔' }
+const TOOLS = [['reading', 'deck-core.ts'], ['editing', 'deck.tsx'], ['searching', 'bodyRows'], ['running', 'git status'], ['testing', 'make check']]
+const TONE = { thinking: 'c-claude', tool: 'c-suggestion', waiting: 'c-warning', idle: 'c-subtle' }
+const tab = (ico, name, c, meta) => { const h = [[` ${ico} ${name} `, `inv ${c} b`], ...(meta ? [[' ' + meta, 'c-dim']] : []), [' ', '']]; return [...h, ['─'.repeat(W - lw(h)), 'c-subtle']] }
+
+// ── title blocks ──
+const stats = [[D.time, 'c-text'], [' · ', 'c-subtle'], [String(D.turns), 'c-text b'], [' turns', 'c-dim'], [' · ', 'c-subtle'], ['✎ ', 'c-claude'], [String(D.edited), 'c-text b'], [' edited', 'c-dim']]
+const HEAD = {
+  A: st => [tab('▣', 'task', 'c-claude'), ctr([['◎ ', st === 'idle' ? 'c-success' : 'c-claude b'], [D.title, 'b']]), ctr(stats), ctr([['⎇ ' + D.branch, 'c-dim']]), []],
+  B: st => { const left = [['◎ ', st === 'idle' ? 'c-success' : 'c-claude b'], [D.title, 'b']]; return [tab('▣', 'task', 'c-claude'), [...left, [sp(W - lw(left) - 6), ''], [D.time, 'c-dim']], [[`${D.turns} turns · ⎇ ${fit(D.branch, 22)} · ✎ ${D.edited}`, 'c-dim']], []] },
+  C: st => { const inner = W - 2; const row = l => [['│', 'c-subtle'], ...padTo(ctr2(l, inner), inner), ['│', 'c-subtle']]; const ctr2 = (l, n) => { const p = (n - lw(l)) >> 1; return [[sp(p), ''], ...l] }
+    return [[['╭─ ', 'c-subtle'], ['◎ task ', 'c-claude b'], ['─'.repeat(inner - 9), 'c-subtle'], ['╮', 'c-subtle']], row([[D.title, 'b']]), row(stats), [['╰' + '─'.repeat(inner) + '╯', 'c-subtle']], []] },
+}
+
+// ── model + modes panels ──
+const effort = () => [...meter(D.effort, 4, 'c-suggestion'), [' ' + D.effortName, 'c-suggestion b']]
+const modelLine = () => ctr([[` ${D.model} `, 'inv c-claude b'], [' ', ''], ...effort()])
+const barItem = m => [[m.short + ' ', 'c-dim'], ...meter(m.v, m.all.length - 1, 'c-success'), [' ' + m.all[m.v], 'c-success b'], ...(m.extra ? [[' ' + m.extra, 'c-dim']] : [])]
+const calm = M[4], four = M.slice(0, 4)
+const MODES = {
+  1: () => { const items = four.map(m => barItem({ ...m, extra: m.k === 'workload' ? '81%' : m.k === 'advisor' ? 'opus' : '' }))
+    const c0 = Math.max(lw(items[0]), lw(items[2])), rows = [[...padTo(items[0], c0), ['  ', ''], ...items[1]], [...padTo(items[2], c0), ['  ', ''], ...items[3]]]
+    return [modelLine(), [], ...block(rows), [], ctr(barItem(calm)), []] },
+  2: () => { const chip = m => [[m.g + ' ', lvlC(m)], ...dots(m.v, m.all.length - 1, lvlC(m)), ...(m.k === 'workload' ? [[' 81%', 'c-dim']] : [])]
+    const r = items => ctr(items.reduce((a, c, i) => (i ? [...a, ['   ', ''], ...c] : c), []))
+    return [modelLine(), [], r(M.slice(0, 3).map(chip)), r(M.slice(3).map(chip)), []] },
+  3: () => { const lab = M.map(m => m.k), lwid = Math.max(...lab.map(L)); const rows = M.map(m => [[sp(lwid - L(m.k)) + m.k + ' ', 'c-dim'], ...meter(m.v, m.all.length - 1, 'c-success'), [' ' + m.all[m.v], 'c-success b'], ...(m.extra ? [[' · ' + m.extra, 'c-dim']] : [])])
+    return [modelLine(), [], ...block(rows), []] },
+  4: () => { const row = m => [[m.k.padEnd(9), 'c-dim'], ...m.all.flatMap((a, i) => [i === m.v ? [` ${a} `, 'inv c-success b'] : [` ${a} `, 'c-subtle']])]
+    return [modelLine(), [], ...block(M.map(row)), []] },
+  5: () => [modelLine(), [], ctr(M.flatMap((m, i) => [...(i ? [['   ', '']] : []), [m.g, lvlC(m)], ...meter(m.v, m.all.length - 1, lvlC(m))])), []],
+  6: () => { const tag = m => [` ${m.short} `, `inv ${lvlC(m)} b`], lev = m => { const t = L(m.short) + 2, lv = ['▰'.repeat(m.v) + '▱'.repeat(m.all.length - 1 - m.v)][0]; const p = (t - L(lv)) >> 1; return [[sp(p) + lv + sp(t - p - L(lv)), lvlC(m)]] }
+    const join = f => ctr(M.reduce((a, m, i) => (i ? [...a, [' ', ''], ...f(m)] : f(m)), []))
+    return [modelLine(), [], join(m => [tag(m)]), join(lev), []] },
+  7: () => { const inner = W - 6, row = l => [['  │', 'c-subtle'], ...padTo(l, inner), ['│', 'c-subtle']], mid = l => { const p = (inner - lw(l)) >> 1; return row([[sp(p), ''], ...l]) }
+    const items = four.map(m => barItem({ ...m, extra: '' })), c0 = Math.max(lw(items[0]), lw(items[2])), g = [[...padTo(items[0], c0), ['  ', ''], ...items[1]], [...padTo(items[2], c0), ['  ', ''], ...items[3]]]
+    const gp = (inner - Math.max(...g.map(lw))) >> 1
+    return [[['  ╭' + '─'.repeat(inner) + '╮', 'c-subtle']], mid([[` ${D.model} `, 'inv c-claude b'], [' ', ''], ...effort()]), row([['─'.repeat(inner), 'c-subtle']]), ...g.map(l => row([[sp(gp), ''], ...l])), mid(barItem(calm)), [['  ╰' + '─'.repeat(inner) + '╯', 'c-subtle']], []] },
+  8: () => { const n = 6, cell = m => [['▰'.repeat(m.v === 0 ? 0 : n * (m.v) / (m.all.length - 1) | 0), lvlC(m)], ['▱'.repeat(n - (m.v === 0 ? 0 : n * m.v / (m.all.length - 1) | 0)), 'c-subtle']]
+    const lab = m => { const p = (n - L(m.short)) >> 1; return [[sp(p) + m.short + sp(n - p - L(m.short)), 'c-dim']] }
+    const join = f => ctr(M.reduce((a, m, i) => (i ? [...a, ['  ', ''], ...f(m)] : f(m)), []))
+    return [modelLine(), [], join(cell), join(lab), []] },
+  9: () => { const H = '▁▃▅▇', h = m => H[Math.round(m.v * 3 / (m.all.length - 1))]
+    return [ctr([[` ${D.model} `, 'inv c-claude b'], [' ', ''], ['▁▃▅', 'c-suggestion'], ['▇', 'c-subtle'], [' ' + D.effortName, 'c-suggestion b']]), [], ctr(M.flatMap((m, i) => [...(i ? [['   ', '']] : []), [m.g + ' ', 'c-dim'], [h(m), lvlC(m) + ' b']])), ctr(M.flatMap((m, i) => [...(i ? [['  ', '']] : []), [m.short, 'c-subtle']])), []] },
+  10: () => { const lab = M.map(m => m.k), lwid = Math.max(...lab.map(L))
+    const row = m => [[sp(lwid - L(m.k)) + m.k + ' ', 'c-dim'], ...m.all.flatMap((_, i) => [...(i ? [['─', 'c-subtle']] : []), i === m.v ? ['●', lvlC(m) + ' b'] : ['○', 'c-subtle']]), [' ' + m.all[m.v], lvlC(m) + ' b']]
+    return [modelLine(), [], ...block(M.map(row)), []] },
+}
+
+// ── tool mix ──
+const MIX = { find: 5, read: 14, edit: 4, run: 9, test: 3, know: 4 }, MK = Object.keys(MIX), MG = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', know: '↯' }
+const MT = { find: 'c-subtle', read: 'c-subtle', edit: 'c-warning', run: 'c-claude', test: 'c-success', know: 'c-suggestion' }
+const cellsOf = bw => { const tot = MK.reduce((n, k) => n + MIX[k], 0), o = {}; let s = 0; for (const k of MK) { o[k] = Math.max(1, Math.floor(MIX[k] * bw / tot)); s += o[k] }
+  while (s < bw) { const k = MK.reduce((a, b) => MIX[b] * bw / tot - o[b] > MIX[a] * bw / tot - o[a] ? b : a); o[k]++; s++ } return o }
+const KP = Math.round(100 * MIX.know / MK.reduce((n, k) => n + MIX[k], 0))
+const mixBar = (bw, label) => { const c = cellsOf(bw); return [...(label ? [[label + ' ', 'c-dim']] : []), ...MK.map(k => ['▰'.repeat(c[k]), MT[k] + (k === 'know' ? ' b' : '')]), [` ↯${KP}%`, 'c-suggestion b']] }
+const MIXES = {
+  counts: () => [ctr(mixBar(22, 'tools')), ctr([...MK.flatMap((k, i) => [...(i ? [[' ', '']] : []), [MG[k] + MIX[k], MT[k]]]), [' · ↯ = knowledge', 'c-dim']])],
+  legend: () => [ctr(mixBar(24)), ctr(MK.flatMap((k, i) => [...(i ? [[' ', '']] : []), [MG[k] + ({ find: 'find', read: 'read', edit: 'edit', run: 'run', test: 'test', know: 'know' })[k], MT[k]]]))],
+}
+
+// ── pipeline ──
+const label = (st, v, t, f, turn) => ctr([[spin(f, st) + ' ', TONE[st]], ...(st === 'thinking' ? [['thinking', 'c-claude b'], [' · 5.7k this turn', 'c-dim']] : st === 'tool' ? [[v, 'c-suggestion b'], [' ' + fit(t, 24), 'c-text']] : st === 'waiting' ? [['waiting on you', 'c-warning b'], [' · permission', 'c-dim']] : [['idle', 'c-subtle'], [' · your next prompt', 'c-dim']])])
+const PIPES = {
+  thirds: (st, v, t, f) => { const n = 11, at = st === 'waiting' ? 0 : st === 'thinking' ? 1 : st === 'tool' ? 2 : -1
+    const names = [st === 'waiting' && (f >> 2) % 2 ? '?' : 'you', 'model', st === 'tool' ? `${GLYPH[v]} ${v}` : 'tools']
+    const third = i => { if (i !== at) return ['▱'.repeat(n), 'c-subtle']; const s = `${spin(f, st)} ${names[i]}`, p = (n - L(s)) >> 1; return [sp(p) + s + sp(n - p - L(s)), `inv ${TONE[st]} b`] }
+    return [ctr([third(0), [' ', ''], third(1), [' ', ''], third(2)]), label(st, v, t, f)] },
+  flow: (st, v, t, f) => { const at = st === 'waiting' ? 0 : st === 'thinking' ? 1 : st === 'tool' ? 2 : -1
+    const nm = [st === 'waiting' ? 'you' : 'you', 'model', st === 'tool' ? `${GLYPH[v]} ${v}` : 'tools']
+    const node = i => i === at ? [` ${nm[i]} `, `inv ${TONE[st]} b`] : [` ${nm[i]} `, 'c-dim']
+    const arrow = i => { const run = st !== 'idle' && at === i + 1; const s = run ? ['─▸──', '──▸─', '───▸', '▸───'][f % 4] : '────'; return [s, run ? TONE[st] : 'c-subtle'] }
+    return [ctr([node(0), arrow(0), node(1), arrow(1), node(2)]), label(st, v, t, f)] },
+  pill: (st, v, t, f) => { const s = st === 'thinking' ? 'model · thinking 5.7k' : st === 'tool' ? `${GLYPH[v]} ${v} ${fit(t, 14)}` : st === 'waiting' ? 'waiting on you' : 'idle · your next prompt'
+    return [ctr([[` ${spin(f, st)} ${s} `, `inv ${TONE[st]} b`]])] },
+}
+
+// ── live: always last, always 10 ──
+const LIVE = [['0m', '›', 'cd ~/.claude/projects/-home-eurico-marti', ''], ['3m', '≡', 'Read hooks/deck-core.ts', ''], ['3m', '✎', 'Edit hooks/deck.tsx', ''], ['4m', '⌕', 'Grep "bodyRows"', ''], ['4m', '✔', 'make check passed', 'good'], ['7m', '⌁', 'agent: Spec review of slice', ''], ['7m', '›', 'git commit -F - <<EOF', ''], ['8m', '✔', 'go test passed', 'good'], ['16m', '↯', 'Read knowledge/index.md', ''], ['16m', '›', 'cat >> .superpowers/sdd/2026-12-01', '']]
+const liveBlock = (st, f) => [[[' ● live ', `inv ${st === 'idle' ? 'c-subtle' : 'c-claude'} b`], [' last 10 ', 'c-dim'], ['─'.repeat(W - 17), 'c-subtle']],
+  ...LIVE.map(([age, ic, text, tone]) => [[age.padStart(4), 'c-subtle'], [' │ ', 'c-subtle'], [ic + ' ', tone === 'good' ? 'c-success' : 'c-suggestion'], [fit(text, W - 9), 'c-dim']])]
+
+const UP = (st) => [
+  tab('◇', 'focus', 'c-warning'), [['▰'.repeat(12), 'c-warning'], ['▱'.repeat(10), 'c-subtle'], [' drifting', 'c-warning b']],
+  tab('◷', 'usage', 'c-suggestion'), [['context ', 'c-dim'], ['▰▰▰', 'c-success'], ['▱'.repeat(15), 'c-subtle'], [' 24%', 'c-success b']],
+  [['5h      ', 'c-dim'], ['▰▰▰', 'c-success'], ['▱'.repeat(15), 'c-subtle'], [' 22% ↻3h 21m', 'c-success b']],
+  [['$8.38 · ↓206k in · ↑86k out', 'c-dim']], [['skills · agents · todo  (unchanged)', 'c-subtle']], [],
+]
+
+const OPTS = [
+  ['The baseline you picked', 'Boxless title block, grid of level bars (the look you have today, cleaned up), calm centred on its own row, polished thirds, labelled counts.', 'A', 1, 'thirds', 'counts'],
+  ['Icon chips', 'Each mode is a glyph plus dots, coloured by level (green = max, amber = middle, grey = off). Two centred rows; dense but still readable.', 'A', 2, 'thirds', 'counts'],
+  ['Right-aligned table', 'One column of five rows, labels right-aligned so bars line up; calm is the last row of a centred block. Title has the clock on the right.', 'B', 3, 'thirds', 'counts'],
+  ['Scale pills', 'Every mode shows its full scale with the active level lit: you see what the choices are, not just the current one. Answers "what does this mean?".', 'A', 4, 'thirds', 'legend'],
+  ['Glyphs only', 'Most graphic and word-free: five glyph+bar pairs on one row. Pairs with the flow-line pipeline. Learns by use; no legend.', 'B', 5, 'flow', 'counts'],
+  ['Level tags', 'Coloured tag per mode (green/amber/grey by level) with its fill under it. Reads as a status bar; same style language as the tools bar.', 'C', 6, 'thirds', 'counts'],
+  ['Boxed model card', 'The model, effort and modes sit in one rounded card; calm is centred at its foot. Clear grouping: "this is the setup".', 'C', 7, 'pill', 'legend'],
+  ['Heat strip', 'Five equal blocks like the tools bar, filled by level, short word under each. Consistent with the bar you like.', 'A', 8, 'thirds', 'counts'],
+  ['Height glyphs', 'Level as bar height (▁▃▅▇): the smallest footprint, two rows total. Model effort uses the same scale.', 'B', 9, 'flow', 'legend'],
+  ['Sliders', 'Each mode is a track of dots with the active one filled: shows position on the scale, reads like a physical switch.', 'A', 10, 'pill', 'counts'],
+]
+const PARTS = { head: OPTS.map(o => o[2]), modes: OPTS.map(o => o[3]), bottom: OPTS.map(o => [o[4], o[5]]) }
+
+let mode = 'auto', paused = false, frame = 0, tick = 0
+const stateAt = t => ['thinking', 'tool', 'waiting', 'idle'][Math.floor(t / 22) % 4]
+function render(i, st, f) {
+  const [, , h, m, p, x] = OPTS[i]
+  return [...HEAD[h](st), ...MODES[m](), ...UP(st)]
+}
+function draw() {
+  const st = mode === 'auto' ? stateAt(tick) : mode
+  const tool = TOOLS[Math.floor(tick / 11) % TOOLS.length]
+  document.querySelectorAll('.card').forEach((el, i) => {
+    const [, , h, m, p, x] = OPTS[i]
+    const hd = (sel) => sel
+    const top = [...HEAD[h](st), ...MODES[m](), ...UP(st)]
+    const bot = [...PIPES[p](st, tool[0], tool[1], frame), ...MIXES[x](), [], ...liveBlock(st, frame)]
+    const fmt = ls => ls.map(l => l.map(([t, c]) => c ? `<span class="${c}">${esc(t)}</span>` : esc(t)).join('')).join('\n')
+    el.querySelector('.top').innerHTML = fmt(top)
+    el.querySelector('.bot').innerHTML = fmt(bot)
+  })
+}
+const grid = document.getElementById('grid')
+OPTS.forEach((o, i) => {
+  const c = document.createElement('label'); c.className = 'card'
+  c.innerHTML = `<input type="radio" name="pick" value="${i + 1}"><h2><span class="n">${i + 1}</span>${o[0]}</h2><p class="note">${o[1]}</p><div class="pane"><pre class="top"></pre><pre class="bot"></pre></div>`
+  grid.appendChild(c)
+})
+for (const id of ['selHead', 'selModes', 'selBottom']) {
+  const s = document.getElementById(id)
+  s.innerHTML = '<option value="">same as pick</option>' + OPTS.map((o, i) => `<option value="${i + 1}">${i + 1} · ${o[0]}</option>`).join('')
+}
+const out = document.getElementById('out')
+function answer() {
+  const pick = document.querySelector('input[name=pick]:checked')?.value
+  const h = document.getElementById('selHead').value, m = document.getElementById('selModes').value, b = document.getElementById('selBottom').value
+  const note = document.getElementById('note').value.trim()
+  if (!pick && !h && !m && !b) return ''
+  const parts = pick ? [`Option ${pick}`] : []
+  if (h || m || b) parts.push(`(title from ${h || pick || '?'}, modes from ${m || pick || '?'}, bottom from ${b || pick || '?'})`)
+  return parts.join(' ') + (note ? ` — ${note}` : '')
+}
+const refresh = () => { out.textContent = answer() || 'Nothing picked yet' }
+document.addEventListener('change', refresh); document.getElementById('note').addEventListener('input', refresh)
+document.getElementById('copy').onclick = async e => { const a = answer(); if (!a) return; try { await navigator.clipboard.writeText(a) } catch {} e.target.textContent = 'Copied: ' + a.slice(0, 40); setTimeout(() => (e.target.textContent = 'Copy my answer'), 2500) }
+document.getElementById('ctl').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.id === 'pause') { paused = !paused; b.setAttribute('aria-pressed', paused); return }
+  mode = b.dataset.s; document.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw()
+})
+draw()
+setInterval(() => { if (paused) return; frame++; if (frame % 2 === 0) tick++; draw() }, 130)
+</script>
+</body>
+</html>

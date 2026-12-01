@@ -10,4 +10,6 @@ Record what this session settled into `.claude/helm/knowledge/`. Memory is judge
 3. Call `mcp__helm__knowledge` `action: "retro"` for the current session, with `decisions` (`text`, `why`, `files`), `deadEnds`, `open` and `proposals` (`vision`, `direction`).
 4. Show the vision and direction proposals. Call `mcp__helm__knowledge` `action: "approve"` (`vision` or `direction`) only after the person says yes.
 
+5. After each retro call, print the reply's receipt block (the lines above `retro saved`) verbatim inside a fenced code block, nothing more; lines below it (notices, proposals, catch-up hints) still apply.
+
 Do not write the memory files by hand. Do not approve a proposal without a yes.

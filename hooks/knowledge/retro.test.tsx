@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { appendDecisions } from './memory'
-import { filesFromFeed, formatSession, retainSessions, sessionsWithoutRetro, transcriptDigest } from './retro'
+import { filesFromFeed, formatReceipt, formatSession, retainSessions, sessionsWithoutRetro, transcriptDigest } from './retro'
 import type { Retro } from './retro'
 
 const r: Retro = {
@@ -56,4 +56,11 @@ test('retro: digest keeps prompts and paths, skips bad lines, fits maxBytes', ()
 test('retro: missing sessions capped at 3', () => {
   expect(sessionsWithoutRetro(['a', 'b', 'c', 'd', 'e'], ['b.md'])).toEqual(['a', 'c', 'd'])
   expect(sessionsWithoutRetro(['a', 'b'], ['a.md', 'b.md'])).toEqual([])
+})
+
+test('retro: receipt exact, bars clamp, counts align', () => {
+  const mk = (d: number, e: number, o: number): Retro => ({ session: 's', date: '2026-12-01', decisions: Array(d).fill({ text: 'x', why: 'y' }), deadEnds: Array(e).fill('x'), open: Array(o).fill('x'), proposals: {} })
+  expect(formatReceipt(mk(5, 1, 2), 14)).toBe('── session 2026-12-01 ──\n◆ decisions   5 ▰▰▰▰▰▱\n✕ dead ends   1 ▰▱▱▱▱▱\n? open        2 ▰▰▱▱▱▱\n✎ files      14 ▰▰▰▰▰▰')
+  expect(formatReceipt(mk(12, 0, 0), 0)).toContain('◆ decisions  12 ▰▰▰▰▰▰')
+  expect(formatReceipt(mk(12, 0, 0), 0)).toContain('✕ dead ends   0 ▱▱▱▱▱▱')
 })

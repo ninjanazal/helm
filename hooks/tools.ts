@@ -7,6 +7,7 @@ import { advisorSet } from './advisor'
 import { testingSet } from './testing'
 import { KNOW_READ, KNOW_WRITE, knowledgeSet } from './knowledge'
 import { deckData, deckOpenNow, deckReset, deckSet, deckTask } from './deck'
+import { titleOf } from './deck-core'
 import { tableTool } from './tables'
 
 /**
@@ -38,6 +39,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
       properties: {
         action: { type: 'string', enum: ['open', 'on', 'off', 'task', 'reset'] },
         text: { type: 'string', description: 'For task: the task in one line' },
+        title: { type: 'string', description: 'For task: short outcome title, at most 5 words' },
       },
     },
     isDeferred: false,
@@ -157,11 +159,15 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
       properties: {
         prompt: { type: 'string', description: 'The full approved prompt' },
         goal: { type: 'string', description: 'The prompt\'s goal in one line' },
+        title: { type: 'string', description: 'short outcome title, at most 5 words' },
       },
     },
     isDeferred: false,
   })
 }
+
+/** The display title: trimmed, at most 40 chars; undefined when empty. */
+export const cutTitle = (v: unknown): string | undefined => titleOf(str(v))
 
 /** Runs a helm tool; undefined when `tool` is not one of helm's. */
 export async function handleHelmTool($: EngineInterface, tool: string, args: Record<string, unknown>): Promise<unknown | undefined> {
@@ -173,7 +179,8 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     if (action === 'reset') return toolText(await deckReset($))
     if (action === 'task') {
       const text = str(args.text)?.trim()
-      return text ? toolText(await deckTask($, text)) : toolText('Error: task needs text.', true)
+      const title = cutTitle(args.title)
+      return text || title ? toolText(await deckTask($, text ?? '', title)) : toolText('Error: task needs text or title.', true)
     }
     return toolText('Error: action is one of open, on, off, task, reset.', true)
   }
@@ -186,8 +193,8 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
   if (tool === 'mcp__helm__advisor') return toolText(await advisorSet($, str(args.action)))
   if (tool === 'mcp__helm__testing') return toolText(await testingSet($, str(args.action)))
   if (tool === 'mcp__helm__knowledge') {
-    const feed = str(args.action) === 'retro' ? await deckData($).then(d => d.feed).catch(() => []) : undefined
-    return toolText(await knowledgeSet($, feed ? { ...args, feed } : args))
+    const d = str(args.action) === 'retro' ? await deckData($).catch(() => undefined) : undefined
+    return toolText(await knowledgeSet($, d ? { ...args, feed: d.feed ?? [], touched: d.touched ?? [] } : args))
   }
   if (tool === 'mcp__helm__table') return toolText(await tableTool($, args))
   if (tool === 'mcp__helm__set_task') {
@@ -196,7 +203,7 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     if (!prompt || !goal) return toolText('Error: set_task needs prompt and goal.', true)
     const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
     await setTask(engineIo($), root, prompt, goal)
-    await deckTask($, goal)
+    await deckTask($, goal, cutTitle(args.title))
     return toolText(`Task saved: ${goal}. Say "go" to work on it here.`)
   }
   return undefined

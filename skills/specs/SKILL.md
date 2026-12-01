@@ -8,7 +8,7 @@ Map `$ARGUMENTS` to calls on `mcp__helm__knowledge`. Keep replies short.
 
 | `$ARGUMENTS` | Call |
 | --- | --- |
-| empty | `action: "specs"`, show the list as is, then one line: "Add one with /helm:specs <text>." |
+| empty | `action: "specs"`, print the reply verbatim inside a fenced code block, nothing more, then one line: "Add one with /helm:specs <text>." |
 | `show <name>` | `action: "specs"` with `name` |
 | `remove <x>` | `action: "unspec"` with `n` (pass it as a number) if x is numeric, else `name` |
 | `infer` | Read only README, CLAUDE.md and `docs/` (narrowly). Propose at most 5 specs as a numbered list. Call `action: "spec"` for each one only after the person says yes. |

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>helm: knowledge use options</title>
+<style>
+  :root { --bg:#e9e9ec; --pane:#f4f4f4; --line:#d6d6da; --text:#2a2a2e; --dim:#77777f;
+    --claude:#c8623f; --success:#2e7d3e; --warning:#9a7221; --error:#c0392b; --suggestion:#5462d6; --subtle:#b0b0b6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; padding:24px; }
+  header { max-width:1240px; margin:0 auto 20px; display:flex; flex-wrap:wrap; gap:12px 24px; align-items:end; justify-content:space-between; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  header p { margin:0; color:var(--dim); max-width:680px; }
+  .ctl { display:flex; gap:8px; }
+  button { background:var(--pane); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--claude); color:var(--claude); }
+  section { max-width:1240px; margin:0 auto; }
+  section h2 { font-size:16px; margin:22px 0 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 390px), 1fr)); gap:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px 16px; cursor:pointer; }
+  .card h3 { font-size:15px; margin:0 0 2px; } .card h3 .n { color:var(--claude); margin-right:6px; }
+  .card p { margin:0 0 10px; color:var(--dim); font-size:13px; }
+  .pane { background:var(--pane); border-radius:6px; padding:14px 4px; font:14px/1.6 ui-monospace, "DejaVu Sans Mono", monospace; white-space:pre; text-align:center; overflow:hidden; }
+  .pane.left { text-align:left; }
+  .s { color:var(--subtle); } .d { color:var(--dim); } .w { color:var(--warning); } .g { color:var(--success); } .u { color:var(--suggestion); } .c { color:var(--claude); }
+  .read { background:var(--suggestion); color:#fff; font-weight:700; padding:0 6px; }
+  .write { background:var(--warning); color:#fff; font-weight:700; padding:0 6px; }
+  .hl { background:var(--suggestion); color:#fff; }
+  .hw { background:var(--warning); color:#fff; }
+  .badges { margin-top:10px; }
+  .badge { display:inline-block; font-size:12px; border:1px solid; border-radius:999px; padding:1px 8px; margin:0 6px 4px 0; }
+  .badge.ok { color:var(--success); }
+  .badge.need { color:var(--warning); }
+  .badge.est { color:var(--dim); border-style:dashed; }
+  .badge.wild { color:#8a4fc7; font-size:11px; }
+  .card.chosen { border-color:var(--claude); box-shadow:0 0 0 2px var(--claude) inset; }
+  footer { max-width:none; margin:20px -24px 0; padding:10px 24px; color:var(--dim); position:sticky; bottom:0; background:var(--bg); border-top:1px solid var(--line); z-index:5; }
+  footer b { color:var(--claude); }
+  .prev { max-width:1240px; margin:22px auto 0; }
+  .prev h2 { font-size:16px; margin:0 0 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>helm: knowledge use options</h1>
+    <p>Sample data only, not live. Click one card per group to pick it; the state buttons redraw every mock.</p>
+  </div>
+  <div class="ctl" role="group" aria-label="State">
+    <button data-s="full" aria-pressed="true">Populated</button>
+    <button data-s="empty" aria-pressed="false">Empty</button>
+    <button data-s="read" aria-pressed="false">Just used</button>
+  </div>
+</header>
+
+<section>
+  <h2>Deck pane</h2>
+  <div class="grid">
+    <div class="card" data-g="deck" data-k="d1" data-id="1"><h3><span class="n">1</span>Ledger</h3><p>Share of this turn's answers that came from knowledge, not file reads.</p><div class="pane" data-m="d1"></div><div class="badges"><span class="badge need">needs new tracking: knowledge answers vs Read/grep calls</span> <span class="badge est">≈ estimate</span></div></div>
+    <div class="card" data-g="deck" data-k="d2" data-id="2"><h3><span class="n">2</span>Recall chips</h3><p>Which knowledge tools ran this turn (lit = used).</p><div class="pane" data-m="d2"></div><div class="badges"><span class="badge need">needs new tracking: knowledge tool inputs (why/find/specs/graph)</span></div></div>
+    <div class="card" data-g="deck" data-k="d3" data-id="3"><h3><span class="n">3</span>Repo map</h3><p>Areas of the repo the current task touches, lit.</p><div class="pane" data-m="d3"></div><div class="badges"><span class="badge ok">uses data we have</span></div></div>
+    <div class="card" data-g="deck" data-k="d4" data-id="4"><h3><span class="n">4</span>Coverage skyline</h3><p>How deeply each area is mapped; ! marks stale areas.</p><div class="pane" data-m="d4"></div><div class="badges"><span class="badge ok">uses data we have</span></div></div>
+    <div class="card" data-g="deck" data-k="d5" data-id="5"><h3><span class="n">5</span>Pulse</h3><p>Knowledge reads against file reads across the session.</p><div class="pane" data-m="d5"></div><div class="badges"><span class="badge need">needs new tracking: per-turn counts of both</span></div></div>
+    <div class="card" data-g="deck" data-k="d6" data-id="6"><h3><span class="n">6</span>Shelf</h3><p>Counts per tool; the one used last is lit.</p><div class="pane" data-m="d6"></div><div class="badges"><span class="badge ok">uses data we have</span></div></div>
+    <div class="card" data-g="deck" data-k="d7" data-id="7"><h3><span class="n">7</span>Kept-out meter</h3><p>Context kept out of the window by answering from knowledge.</p><div class="pane" data-m="d7"></div><div class="badges"><span class="badge need">needs new tracking: size of files each answer replaced</span> <span class="badge est">≈ estimate</span></div></div>
+    <div class="card" data-g="deck" data-k="d8" data-id="8"><h3><span class="n">8</span>Tool-mix bar</h3><p>Call kinds this turn; the knowledge segment is highlighted.</p><div class="pane" data-m="d8"></div><div class="badges"><span class="badge ok">uses data we have (feed kinds)</span> <span class="badge need">needs new tracking: knowOp fix</span></div></div>
+    <div class="card" data-g="deck" data-k="d9" data-id="9"><h3><span class="n">9</span>Memory tide</h3><p>How much of this turn's context came from memory vs fresh reading.</p><div class="pane" data-m="d9"></div><div class="badges"><span class="badge wild">wildcard</span> <span class="badge need">needs new tracking: knowledge-served vs freshly-read bytes per turn</span> <span class="badge est">≈ estimate</span></div></div>
+    <div class="card" data-g="deck" data-k="d10" data-id="10"><h3><span class="n">10</span>Constellation</h3><p>Mini graph of the repo; the path the last graph/path/why query walked is lit.</p><div class="pane" data-m="d10"></div><div class="badges"><span class="badge wild">wildcard</span> <span class="badge need">needs new tracking: the node path of graph/path/why calls</span></div></div>
+  </div>
+</section>
+
+<section>
+  <h2>/helm:retro reply</h2>
+  <div class="grid">
+    <div class="card" data-g="retro" data-k="r1" data-id="R1"><h3><span class="n">R1</span>Timeline</h3><p>Decisions, dead ends and open questions in order.</p><div class="pane left" data-m="r1"></div><div class="badges"><span class="badge ok">uses data we have</span></div></div>
+    <div class="card" data-g="retro" data-k="r2" data-id="R2"><h3><span class="n">R2</span>Receipt</h3><p>What the session produced, counted in one box.</p><div class="pane left" data-m="r2"></div><div class="badges"><span class="badge ok">uses data we have</span></div></div>
+    <div class="card" data-g="retro" data-k="r3" data-id="R3"><h3><span class="n">R3</span>Delta map</h3><p>Which areas the session added to, changed or left alone.</p><div class="pane left" data-m="r3"></div><div class="badges"><span class="badge need">needs new tracking: which areas changed in the session</span></div></div>
+  </div>
+</section>
+
+<section>
+  <h2>/helm:specs list</h2>
+  <div class="grid">
+    <div class="card" data-g="specs" data-k="s1" data-id="S1"><h3><span class="n">S1</span>Checklist board</h3><p>Each spec's status against the current diff.</p><div class="pane left" data-m="s1"></div><div class="badges"><span class="badge need">needs new tracking: a spec check against the diff</span></div></div>
+    <div class="card" data-g="specs" data-k="s2" data-id="S2"><h3><span class="n">S2</span>Spec cards</h3><p>Each spec with its strength and age.</p><div class="pane left" data-m="s2"></div><div class="badges"><span class="badge ok">uses data we have</span></div></div>
+    <div class="card" data-g="specs" data-k="s3" data-id="S3"><h3><span class="n">S3</span>Spec × area matrix</h3><p>Which areas each spec touches, inferred from paths in the spec text.</p><div class="pane left" data-m="s3"></div><div class="badges"><span class="badge est">≈ estimate</span></div></div>
+  </div>
+</section>
+
+<footer>Picks: <b id="pick"></b></footer>
+<section class="prev">
+  <h2>Your picks together</h2>
+  <div class="pane left" id="prev"></div>
+</section>
+
+<script>
+const abbr = ['dk','kn','tb','md','wi','sk','se','ty'];
+const names = ['deck','know','tbls','modes','wire','skill','setup','types'];
+const tones = ['▓','▓','▒','░','▒','░','▓','▒'];
+const E = t => `<span class="d">${t}</span>`;
+const EMPTY_RETRO = E('nothing recorded yet');
+const EMPTY_SPECS = E('no specs · add with /helm:specs');
+const frame = k => [
+  '<span class="s">[ plan ▰▰▱ ] [ build ▱▱▱ ] [ test ▱▱▱ ]</span>',
+  '<span class="s">◐ thinking</span>',
+  k,
+  '<span class="s">  4s │ ≡ read deck-core.ts</span>',
+  '<span class="s"> 12s │ ✎ edit deck.tsx</span>'
+].join('\n');
+
+function block(i, lit, cls) {
+  const t = lit ? '▓' : '░';
+  return `<span class="${lit ? cls : 's'}">${t} ${names[i].padEnd(5)} ${t}</span>`;
+}
+function treemap(lit, cls) {
+  const row = idx => idx.map(i => block(i, lit.includes(i), cls)).join(' ');
+  return row([0,1,2,3]) + '\n' + row([4,5,6,7]);
+}
+function skyline(h, stale, lit, barCls, lblCls) {
+  const bars = ['▁','▂','▃','▅','▇'];
+  let m = '', b = '', l = '';
+  abbr.forEach((a, i) => {
+    m += stale.includes(i) ? '<span class="w">!</span>  ' : '   ';
+    b += `<span class="${lit.includes(i) ? 'c' : barCls}">${bars[h[i] - 1]}</span>  `;
+    l += `<span class="${lblCls}">${a}</span> `;
+  });
+  return m.trimEnd() + '\n' + b.trimEnd() + '\n' + l.trimEnd();
+}
+function shelf(s) {
+  const row2 = '<span class="d">▤ 3 ▰▱▱▱  ✎ 6 ▰▰▱▱</span>';
+  if (s === 'empty') return '<span class="s">◆ 0 ▱▱▱▱  ◇ 0 ▱▱▱▱  ⌘ 0 ▱▱▱▱</span>\n' + row2;
+  const row1 = s === 'read'
+    ? '<span class="read">◆ 12 ▰▰▰▱</span>  <span class="u">◇ 4 ▰▰▱▱</span>  <span class="u">⌘ 9 ▰▰▰▰</span>'
+    : '<span class="u">◆ 12 ▰▰▰▱</span>  <span class="u">◇ 4 ▰▰▱▱</span>  <span class="read">⌘ 9 ▰▰▰▰</span>';
+  return row1 + '\n' + row2;
+}
+const KINDS = [['⌕','d',3],['≡','s',5],['✎','w',4],['›','c',3],['✔','g',2],['↯','u',7]];
+function toolmix(s) {
+  const bar = KINDS.map(([g, c, n], i) => {
+    if (i < 5) return `<span class="${c}">${'█'.repeat(n)}</span>`;
+    if (s === 'empty') return `<span class="s">${'▱'.repeat(n)}</span>`;
+    return `<span class="${s === 'read' ? 'hw' : 'hl'}">${'█'.repeat(n)}</span>`;
+  }).join('');
+  const legend = KINDS.map(([g, c, n], i) => {
+    const cls = i < 5 ? c : s === 'empty' ? 's' : s === 'read' ? 'w' : 'u';
+    return `<span class="${cls}">${g}</span>${' '.repeat(n - 1)}`;
+  }).join('');
+  return bar + '\n' + legend.trimEnd();
+}
+function tide(s) {
+  const fill = s === 'empty' ? 0 : 6, pct = s === 'empty' ? '0%' : '62% from memory';
+  const cls = s === 'read' ? 'hl' : 'u';
+  const tank = `<span class="d">≡ ▕</span><span class="${cls}">${'▓'.repeat(fill)}</span><span class="s">${'░'.repeat(10 - fill)}</span><span class="d">▏ ${pct}</span>`;
+  const len = 3 + 10 + 1 + 1 + pct.length;
+  const waves = fill ? ' '.repeat(3) + `<span class="u">${'≋'.repeat(fill)}</span>` + ' '.repeat(len - 3 - fill) : ' '.repeat(len);
+  return waves + '\n' + tank;
+}
+function constellation(s) {
+  const lit = s === 'empty' ? [] : [0, 1, 2], cls = s === 'read' ? 'hl' : 'u';
+  const A = [0, 1, 2, 3], B = [4, 5, 6];
+  const node = i => {
+    const on = lit.includes(i);
+    return `<span class="${on ? cls : 's'}">${on ? (i === 1 ? '◆' : '●') : '○'} ${names[i].padEnd(5)}</span>`;
+  };
+  const link = (a, b) => `<span class="${lit.includes(a) && lit.includes(b) ? cls : 's'}"> ─ </span>`;
+  const rowA = A.map((n, k) => node(n) + (k < 3 ? link(n, A[k + 1]) : '')).join('');
+  const rowB = B.map((n, k) => node(n) + (k < 2 ? '<span class="s"> ─ </span>' : '')).join('') + ' '.repeat(10);
+  const bars = '<span class="s">' + [0, 1, 2].map(() => '│'.padEnd(10)).join('') + '</span>' + ' '.repeat(7);
+  return [rowA, bars, rowB].join('\n');
+}
+function grid8(cells) {
+  return [cells.slice(0, 4), cells.slice(4)].map(r => r.map(c => c.padEnd(9)).join('').trimEnd()).join('\n');
+}
+
+const MOCK = {
+  d1: s => frame(s === 'empty' ? '<span class="s">≡ ▱▱▱▱▱▱▱▱ know · empty</span>'
+    : s === 'read' ? '<span class="read">≡ ▰▰▰▰▰▰▱▱ 9 answered</span> <span class="d">· 3 read</span>'
+    : '<span class="u">≡ ▰▰▰▰▰▰▱▱ 9 answered</span> <span class="d">· 3 read</span>'),
+  d2: s => frame(s === 'empty' ? '<span class="s">≡ know · empty</span>'
+    : '<span class="u">≡</span>  ' + (s === 'read'
+      ? '<span class="write"> ◆ 3 </span>  <span class="s">◇ 1</span>  <span class="read"> ⌘ 2 </span>  <span class="s">▣ 4</span>'
+      : '<span class="read"> ◆ 3 </span>  <span class="s">◇ 1</span>  <span class="read"> ⌘ 2 </span>  <span class="s">▣ 4</span>')),
+  d3: s => frame(s === 'empty' ? treemap([], 's')
+    : s === 'read' ? treemap([1, 6], 'hl') : treemap([0, 1, 5], 'u')),
+  d4: s => frame(s === 'empty'
+    ? skyline([1,1,1,1,1,1,1,1], [], [], 's', 's')
+    : skyline([5,4,3,2,4,1,3,5], [2,5], s === 'read' ? [0] : [], 'u', 'd')),
+  d5: s => frame(s === 'empty'
+    ? '<span class="s">≡ ▁▁▁▁▁▁▁▁ know · empty</span>\n<span class="s">▤ ▇▅▅▃▂▂▁▁</span>'
+    : s === 'read'
+      ? '<span class="u">≡ ▁▁▂▃▅▅</span><span class="read">▇▇</span>\n<span class="d">▤ ▇▅▅▃▂▂▁▁</span>'
+      : '<span class="u">≡ ▁▁▂▃▅▅▇▇</span>\n<span class="d">▤ ▇▅▅▃▂▂▁▁</span>'),
+  d6: s => frame(shelf(s)),
+  d7: s => frame(s === 'empty'
+    ? '<span class="s">≈ 0 tok kept out ▱▱▱▱▱▱▱▱</span>'
+    : (s === 'read' ? '<span class="read">≈ 12k tok kept out</span>' : '<span class="u">≈ 12k tok kept out</span>') + ' <span class="g">▰▰▰▰▰</span><span class="s">▱▱▱</span>'),
+  d8: s => frame(toolmix(s)),
+  d9: s => frame(tide(s)),
+  d10: s => frame(constellation(s)),
+
+  r1: s => s === 'empty' ? EMPTY_RETRO : [
+    '│',
+    '│ ◆ decided  Use CSV tables ▰▰▰',
+    '│ ✕ dead end  embeddings ▰▰',
+    '│ ? open  herdr removal ▰',
+    ...(s === 'read' ? ['│ ◆ decided  Drop herdr team flow ▰ new'] : [])
+  ].join('\n'),
+  r2: s => s === 'empty' ? EMPTY_RETRO : [
+    '── session 2026-12-01 ──',
+    `◆ ${'decisions'.padEnd(10)} 5 ▰▰▰▰▰▱`,
+    `✕ ${'dead ends'.padEnd(10)} 1 ▰▱▱▱▱▱`,
+    s === 'read' ? `? ${'open'.padEnd(10)} 3 ▰▰▰▱▱▱ new` : `? ${'open'.padEnd(10)} 2 ▰▰▱▱▱▱`,
+    `✎ ${'files'.padEnd(10)} 14 ▰▰▰▰▰▰`
+  ].join('\n'),
+  r3: s => {
+    if (s === 'empty') return EMPTY_RETRO;
+    const marks = ['+','~','+','·','·','+','~','·'];
+    if (s === 'read') marks[7] = '+ new';
+    return grid8(names.map((n, i) => `${n.padEnd(5)} ${marks[i]}`));
+  },
+
+  s1: s => s === 'empty' ? EMPTY_SPECS : [
+    '● interface-taste  honoured',
+    '◐ lean-output  drifted',
+    '○ i-have-adhd  unchecked',
+    ...(s === 'read' ? ['● fix before commit  honoured new'] : [])
+  ].join('\n'),
+  s2: s => s === 'empty' ? EMPTY_SPECS : [
+    '[doc] interface-taste ▰▰▰▱ 2d',
+    '[line] fix before commit ▰▱▱▱ 5d',
+    ...(s === 'read' ? ['[doc] lean-output ▰▱▱▱ 0d new'] : [])
+  ].join('\n'),
+  s3: s => {
+    if (s === 'empty') return EMPTY_SPECS;
+    const specs = [
+      ['interface-taste', [0, 3], ''],
+      ['lean-output', [0, 4], ''],
+      ['fix before commit', [5, 6], '']
+    ];
+    if (s === 'read') specs.push(['commit gate', [2], ' new']);
+    const head = ' '.repeat(17) + abbr.map(a => a.padEnd(3)).join('').trimEnd();
+    const rows = specs.map(([n, hit, tag]) =>
+      n.padEnd(17) + abbr.map((_, i) => (hit.includes(i) ? '●' : '·') + '  ').join('').trimEnd() + tag);
+    return [head, ...rows].join('\n');
+  }
+};
+
+let state = 'full';
+let picks = { deck: null, retro: null, specs: null };
+const main = document.body;
+
+function draw() {
+  document.querySelectorAll('.pane[data-m]').forEach(p => { p.innerHTML = MOCK[p.dataset.m](state); });
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('chosen', picks[c.dataset.g] === c.dataset.k));
+  const label = g => {
+    const c = picks[g] && document.querySelector(`.card[data-k="${picks[g]}"]`);
+    return c ? c.dataset.id : 'none';
+  };
+  document.getElementById('pick').textContent = `Deck: ${label('deck')} · Retro: ${label('retro')} · Specs: ${label('specs')}`;
+  document.getElementById('prev').innerHTML = ['deck', 'retro', 'specs']
+    .map(g => picks[g] ? MOCK[picks[g]](state) : '<span class="d">none picked</span>')
+    .join('\n\n');
+}
+document.querySelector('main, body').addEventListener('click', e => {
+  const c = e.target.closest('.card');
+  if (c) {
+    const g = c.dataset.g, k = c.dataset.k;
+    picks[g] = picks[g] === k ? null : k;
+    draw();
+    return;
+  }
+  const b = e.target.closest('[data-s]');
+  if (b) {
+    state = b.dataset.s;
+    document.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    draw();
+  }
+});
+draw();
+</script>
+</body>
+</html>

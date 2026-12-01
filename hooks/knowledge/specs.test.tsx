@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { addSpec, formatSpecs, parseSpecs, removeSpec, slug } from './specs'
+import { addSpec, formatChecklist, formatSpecs, parseSpecs, removeSpec, slug } from './specs'
 
 test('specs: slug stays inside specs/', () => {
   expect(slug('../x')).toBe('x'); expect(slug('a/b')).toBe('a-b'); expect(slug('///')).toBe('')
@@ -27,4 +27,10 @@ test('specs: text clamped to 200, trailing [doc] stripped, name colon becomes da
   const s = addSpec([], { name: 'A:B', text: 'x' })
   expect(s).toEqual([{ name: 'A -B', text: 'x' }])
   expect(parseSpecs(formatSpecs(s))).toEqual(s)
+})
+
+test('specs: checklist board', () => {
+  expect(formatChecklist([{ name: 'interface-taste', text: 'x' }, { text: 'fix before commit' }])).toBe('○ 1. interface-taste [doc]\n○ 2. fix before commit')
+  expect(formatChecklist([])).toBe('no specs · add with /helm:specs <text>')
+  expect(formatChecklist([{ text: 'a'.repeat(80) }])).toBe(`○ 1. ${'a'.repeat(59)}…`)
 })

@@ -8,6 +8,7 @@ export * from './suggest'
 export * from './charts'
 import { bar, brailleLine, rule } from './charts'
 import { suggestSkills } from './suggest'
+import { KNOW_READ, KNOW_WRITE } from './knowledge'
 import type { KnowStats } from './knowledge'
 import type { DeckAgent, DeckCheck, DeckTodo } from '../types'
 
@@ -19,8 +20,14 @@ export type FeedItem = { at: number; kind: 'find' | 'read' | 'edit' | 'run' | 't
 
 export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 
+export type Mix = { find: number; read: number; edit: number; run: number; test: number; know: number }
+export const ZERO_MIX: Mix = { find: 0, read: 0, edit: 0, run: 0, test: 0, know: 0 }
 export type DeckData = {
+  /** This session's tool calls by kind, for the tool-mix strip. */
+  mix?: Mix
   task?: string
+  /** A short name for the task, shown in place of the prompt. */
+  title?: string
   taskAt?: number
   turns: number
   model?: string
@@ -277,10 +284,10 @@ export function wrapText(text: string, w: number, max: number): string[] {
  * mark, why it drifts: every factor at 25% or more of its cap, strongest first, with the detail that shows it.
  * Works for any task, not only code.
  */
-export function focusNote(d: Pick<DeckData, 'taskTerms' | 'recent' | 'drift' | 'turns' | 'task' | 'cur'>, w: number): Line[] {
+export function focusNote(d: Pick<DeckData, 'taskTerms' | 'recent' | 'drift' | 'turns' | 'title' | 'cur'>, w: number): Line[] {
   const dr = d.drift
   const rows: Line[] = []
-  if (d.task) for (const r of wrapText(d.task, w, 2)) rows.push([{ t: r, b: true }])
+  if (d.title) for (const r of wrapText(d.title, w, 2)) rows.push([{ t: r, b: true }])
   if (d.cur?.doing) rows.push([{ t: wrapText(`${d.cur.doing} ${d.cur.target ?? ''}`.trim(), w, 1)[0] ?? '', d: true }])
   if (dr.score < DRIFT_WARN) return rows
   const stray = strayWords(d, 3)
@@ -388,12 +395,13 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const narrow = w < 40
   const spinner = d.running ? SPIN[frame % SPIN.length]! : undefined
 
-  // task: the goal (the live state is shown at the bottom), then model and effort on a line, the mode chips in a centred two-column grid below it, then the session's facts, a blank row before the facts
-  const mv = d.running
-  const goal: Line = [d.task ? (d.running ? { t: '◎ ', c: 'claude', b: true } : { t: '✔ ', c: 'success' }) : { t: '· ', d: true },
-    d.task ? { t: marquee(d.task, w - 2, frame, mv), b: true } : { t: 'your next prompt becomes the task', d: true }]
+  // task: the title, the stats, the branch, then a rounded box with model + effort, the mode bars (two columns when they fit) and calm centred last
+  const centre = (l: Line): Line => { const p = (w - len(l)) >> 1; return p > 0 ? [{ t: ' '.repeat(p) }, ...l] : l }
   const ph = d.phase ?? { kind: 'idle' as const }
-  // model and effort on a line; lean, workload, testing, advisor and calm in a grid; a chip marks the stored choice
+  const goal: Line = d.title
+    ? [d.running ? { t: '◎ ', c: 'claude', b: true } : { t: '✔ ', c: 'success' }, { t: marquee(d.title, w - 2, frame, d.running), b: true }]
+    : d.taskAt !== undefined ? [{ t: 'naming task…', d: true }]
+    : [{ t: 'your next prompt becomes the task', d: true }]
   const modelRow: Line = []
   if (d.model) modelRow.push({ t: ` ${d.model} `, bg: 'claude', b: true })
   if (d.effort) {
@@ -406,8 +414,6 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     const n = all.indexOf(cur)
     return [{ t: label + ' ', d: true }, { t: '▰'.repeat(n), c: 'success' }, { t: '▱'.repeat(all.length - 1 - n), c: 'subtle' }, { t: ' ' + cur, c: 'success', b: true }]
   }
-  const settings: Line[] = []
-  if (modelRow.length) settings.push([{ t: ' '.repeat(Math.max(0, (w - len(modelRow)) >> 1)) }, ...modelRow], [])
   const modes: Line[] = []
   if (d.lean) modes.push(choice('lean', ['off', 'lite', 'full'], d.lean))
   if (d.workload) {
@@ -427,27 +433,32 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     }
     modes.push(chip)
   }
-  if (d.calm) modes.push(choice('calm', ['off', 'on'], d.calm))
-  // centred two-column grid, filled row by row: lean | workload, testing | advisor, calm alone; one column when the block is wider than w
+  // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one), calm centred alone
+  const iw = narrow ? w : w - 6
+  const mid = (l: Line): Line => { const c = clip(l, iw); const p = (iw - len(c)) >> 1; return padTo([{ t: ' '.repeat(p) }, ...c], iw) }
   const colW = (c: number, n: number) => Math.max(0, ...modes.filter((_, i) => i % n === c).map(len))
-  const cols = modes.length > 1 && colW(0, 2) + 2 + colW(1, 2) <= w ? 2 : 1
-  const col1 = colW(0, cols)
-  const col2 = cols === 2 ? colW(1, 2) : 0
-  const gridPad = ' '.repeat(Math.max(0, (w - (col1 + (col2 ? 2 + col2 : 0))) >> 1))
+  const cols = modes.length > 1 && colW(0, 2) + 2 + colW(1, 2) <= iw ? 2 : 1
+  const col1 = colW(0, cols), col2 = cols === 2 ? colW(1, 2) : 0
+  const gridPad = ' '.repeat(Math.max(0, (iw - (col1 + (col2 ? 2 + col2 : 0))) >> 1))
+  const inner: Line[] = []
+  if (modelRow.length) inner.push(mid(modelRow))
+  if (modelRow.length && (modes.length || d.calm) && !narrow) inner.push([{ t: '─'.repeat(iw), c: 'subtle' }])
   for (let i = 0; i < modes.length; i += cols) {
     const row = modes.slice(i, i + cols)
-    settings.push([{ t: gridPad }, ...(row.length > 1 ? [...padTo(row[0]!, col1), { t: '  ' }, ...row[1]!] : row[0]!)])
+    inner.push(padTo([{ t: gridPad }, ...(row.length > 1 ? [...padTo(row[0]!, col1), { t: '  ' }, ...row[1]!] : row[0]!)], iw))
   }
+  if (d.calm) inner.push(mid(choice('calm', ['off', 'on'], d.calm)))
+  const box: Line[] = narrow || !inner.length ? inner
+    : [[{ t: ' ╭' + '─'.repeat(iw + 2) + '╮', c: 'subtle' }], ...inner.map(l => [{ t: ' │ ', c: 'subtle' }, ...l, { t: ' │', c: 'subtle' }]), [{ t: ' ╰' + '─'.repeat(iw + 2) + '╯', c: 'subtle' }]]
   const items: Line[] = []
   if (d.taskAt !== undefined) items.push([{ t: fmtDur(now - d.taskAt) }])
   items.push([{ t: String(d.turns), b: true }, { t: d.turns === 1 ? ' turn' : ' turns', d: true }])
-  if (d.branch) items.push([{ t: `⎇ ${d.branch}` }])
   if (d.changes && d.changes.files > 0) items.push([{ t: String(d.changes.files), b: true }, { t: d.changes.files === 1 ? ' file ' : ' files ', d: true }, { t: `+${d.changes.added}`, c: 'success' }, { t: ' ' }, { t: `−${d.changes.removed}`, c: 'error' }])
   if (d.touched?.length) {
     const edited = d.touched.filter(t => t.edited).length
     items.push([{ t: '✎ ', c: 'claude' }, { t: String(edited), b: true }, { t: ' edited', d: true }, ...(d.touched.length - edited ? [{ t: ` ${d.touched.length - edited} read`, d: true }] : [])])
   }
-  sec('head', '▣ TASK', 'claude', [goal, ...settings, ...(modes.length ? [[]] : []), ...flow(items, w)], ph.kind !== 'idle')
+  sec('head', '▣ TASK', 'claude', [centre(goal), ...flow(items, w).map(centre), ...(d.branch ? [centre([{ t: `⎇ ${d.branch}`, d: true }])] : []), ...box], ph.kind !== 'idle')
 
   // focus: how far the session has drifted from the task
   const hi = d.drift.score >= DRIFT_AT
@@ -638,56 +649,91 @@ export function toolPhase(tool: string, input: Record<string, unknown>): Phase {
 }
 
 /** The pipeline's height in rows. */
-export const PIPE_ROWS = 3
+export const PIPE_ROWS = 1
 const PIPE_W = 24
 const EFFORT: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 4 }
 const PHASE_TONE = { thinking: 'claude', tool: 'suggestion', waiting: 'warning', idle: 'subtle' } as const
 
 /**
- * Three rows, centred: a bar in three thirds (you, model, tools) where the third that has the ball is filled in the
- * phase's colour with its name inside, a blank row, then a label with a spinner. Thinking fills model, a tool fills
- * tools (named by its glyph and verb), waiting fills you with a blinking `?`. Idle is dim and still: it reads no
- * frame. None when it does not fit.
+ * One centred pill in the phase's colour (inverse): thinking has a spinner, the model and the turn's tokens; a tool its
+ * glyph, verb and target; waiting a blinking `?`. Idle is a dim, still `○ idle`: it reads no frame. None when it does not fit.
  */
 export function pipeline(p: Phase, frame: number, w: number, rows: number, turnTok = 0): Line[] {
   if (rows < PIPE_ROWS || w < PIPE_W) return []
-  const k = p.kind
-  const n = Math.min(14, Math.floor((w - 2) / 3))
-  const tone = PHASE_TONE[k]
-  const at = k === 'waiting' ? 0 : k === 'thinking' ? 1 : k === 'tool' ? 2 : -1
-  const names = [k === 'waiting' && (frame >> 2) % 2 ? '?' : 'you', 'model', p.kind === 'tool' ? `${GLYPH[p.verb] ?? '·'} ${p.verb}` : 'tools']
-  const cell = (s: string) => { const t = [...s].slice(0, n); const l = (n - t.length) >> 1; return ' '.repeat(l) + t.join('') + ' '.repeat(n - t.length - l) }
-  const third = (i: number): Seg => (i === at ? { t: cell(names[i]!), bg: tone, b: true } : { t: '▱'.repeat(n), c: 'subtle' })
-  const barRow: Line = [third(0), { t: ' ' }, third(1), { t: ' ' }, third(2)]
-  const spin = k === 'idle' ? '○' : SPIN[frame % SPIN.length]!
-  const label: Line =
-    p.kind === 'thinking' ? [{ t: 'thinking', c: 'claude', b: true }, ...(turnTok > 0 ? [{ t: ` · ${fmtTok(turnTok)} this turn`, d: true }] : [])]
-    : p.kind === 'tool' ? [{ t: p.verb, c: 'suggestion', b: true }, { t: ' ' + marquee(p.target, Math.max(4, w - 3 - p.verb.length), frame, true) }]
-    : p.kind === 'waiting' ? [{ t: 'waiting on you', c: 'warning', b: true }]
-    : [{ t: 'idle', c: 'subtle' }, { t: ' · your next prompt', d: true }]
-  const centre = (l: Line): Line => { const c = clip(l, w); const pad = (w - len(c)) >> 1; return pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c }
-  return [centre(barRow), [], centre([{ t: spin + ' ', c: tone }, ...label])]
+  const tone = PHASE_TONE[p.kind]
+  const pill = (t: string): Seg => ({ t: ` ${t} `, bg: tone, b: true })
+  const seg: Seg =
+    p.kind === 'idle' ? { t: ' ○ idle ', c: 'subtle', d: true }
+    : p.kind === 'thinking' ? pill(`${SPIN[frame % SPIN.length]} model · thinking${turnTok > 0 ? ' ' + fmtTok(turnTok) : ''}`)
+    : p.kind === 'waiting' ? pill(`${(frame >> 2) % 2 ? ' ' : '?'} waiting on you`)
+    : pill(`${GLYPH[p.verb] ?? '·'} ${p.verb} ${marquee(p.target, Math.max(4, w - 6 - p.verb.length - 3), frame, true)}`)
+  const c = clip([seg], w)
+  const pad = (w - len(c)) >> 1
+  return [pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c]
 }
 
-/** The knowledge strip's height in rows, and how long a lit cell stays lit. */
-export const KNOW_ROWS = 1
+/** The tool-mix strip's height in rows, and how long the knowledge segment stays lit. */
+export const KNOW_ROWS = 2
 export const KNOW_LIT_MS = 2000
 
+export type MixKind = keyof Mix
+const MIX_KINDS: MixKind[] = ['find', 'read', 'edit', 'run', 'test', 'know']
+const MIX_GLYPH: Record<MixKind, string> = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', know: '↯' }
+const MIX_TONE: Record<MixKind, string> = { find: 'subtle', read: 'subtle', edit: 'warning', run: 'claude', test: 'success', know: 'suggestion' }
+
+/** The counting kind of a main-loop tool call: knowledge touches count as know, not read; other tools none. */
+export function kindOf(tool: string, input: Record<string, unknown>): MixKind | undefined {
+  if (knowOp(tool, input)) return 'know'
+  if (tool === 'Read') return 'read'
+  if (tool === 'Grep' || tool === 'Glob') return 'find'
+  if (tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit') return 'edit'
+  if (tool === 'Bash') return TEST_RE.test(String(input.command ?? '')) ? 'test' : 'run'
+  return undefined
+}
+
+/** Cell counts per kind summing to exactly `width`, largest remainder, at least 1 for each nonzero kind. */
+export function mixCells(mix: Mix, width: number): Partial<Record<MixKind, number>> {
+  const kinds = MIX_KINDS.filter(k => mix[k] > 0)
+  const total = kinds.reduce((n, k) => n + mix[k], 0)
+  const out: Partial<Record<MixKind, number>> = {}
+  if (!total) return out
+  const exact = (k: MixKind) => (mix[k] * width) / total
+  let sum = 0
+  for (const k of kinds) { out[k] = Math.max(1, Math.floor(exact(k))); sum += out[k]! }
+  while (sum < width) { const k = kinds.reduce((a, b) => (exact(b) - out[b]! > exact(a) - out[a]! ? b : a)); out[k]!++; sum++ }
+  while (sum > width) { const k = kinds.filter(x => out[x]! > 1).reduce((a, b) => (out[b]! - exact(b) > out[a]! - exact(a) ? b : a)); out[k]!--; sum-- }
+  return out
+}
+
 /**
- * One row, centred, under the pipeline: a bold `≡ know` cell (dim-filled; lit `suggestion` for 2000 ms after a knowledge
- * read, `warning` after a write) then `N topics · T tables · P%` dim (tables omitted at 0, just `empty` with nothing)
- * and ` · K stale` in warning when some. None without stats or when it does not fit.
+ * Two rows, centred, under the pipeline: this session's tool calls split by kind as a bar (find, read, edit, run, test,
+ * know; the know segment bold, lit for 2000 ms after a knowledge read or write) and ` ↯NN%` its know share; under it one
+ * legend row (glyph and word per kind in use, in its tone), and ` ⚠N` when entries are stale. Empty: a dim `▱` row and `≡ know`.
+ * None when it does not fit.
  */
-export type KnowView = { stats?: KnowStats; op?: 'read' | 'write'; at?: number }
+export type KnowView = { mix?: Mix; stats?: KnowStats; op?: 'read' | 'write'; at?: number }
 export function knowStrip(k: KnowView, now: number, w: number, rows: number): Line[] {
-  if (!k.stats || rows < KNOW_ROWS || w < PIPE_W) return []
+  if (rows < KNOW_ROWS || w < PIPE_W) return []
+  const bw = Math.min(w - 4, 30)
+  const centre = (l: Line): Line => { const c = clip(l, w); const pad = (w - len(c)) >> 1; return pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c }
+  const mix = k.mix ?? ZERO_MIX
+  const total = MIX_KINDS.reduce((n, x) => n + mix[x], 0)
+  if (!total) return [centre([{ t: '▱'.repeat(bw), d: true }]), centre([{ t: '≡ know', d: true }])]
+  const cells = mixCells(mix, bw)
   const lit = k.op && k.at !== undefined && now - k.at < KNOW_LIT_MS ? k.op : undefined
-  const { entries, coverage, stale } = k.stats
-  const tables = k.stats.tables ?? 0
-  const text = entries === 0 && tables === 0 ? ' empty' : ` ${entries} topics${tables > 0 ? ` · ${tables} tables` : ''} · ${coverage}%`
-  const row: Line = [{ t: ' ≡ know ', bg: lit === 'read' ? 'suggestion' : lit === 'write' ? 'warning' : 'subtle', b: true }, { t: text, d: true }, ...(stale > 0 ? [{ t: ` · ${stale} stale`, c: 'warning' }] : [])]
-  const c = clip(row, w); const pad = (w - len(c)) >> 1
-  return [pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c]
+  const bar: Line = []
+  const legend: Line = []
+  for (const kind of MIX_KINDS) {
+    const n = cells[kind]
+    if (!n) continue
+    const isKnow = kind === 'know'
+    const dim = kind === 'read' ? { d: true } : {}
+    bar.push({ t: '▰'.repeat(n), c: MIX_TONE[kind], ...dim, ...(isKnow ? { b: true } : {}), ...(isKnow && lit ? { bg: lit === 'read' ? 'suggestion' : 'warning' } : {}) })
+    legend.push({ t: (legend.length ? ' ' : '') + MIX_GLYPH[kind] + kind, c: MIX_TONE[kind], ...dim })
+  }
+  bar.push({ t: ` ↯${Math.round((mix.know * 100) / total)}%`, c: 'suggestion', b: true })
+  if ((k.stats?.stale ?? 0) > 0) legend.push({ t: ` ⚠${k.stats!.stale}`, c: 'warning' })
+  return [centre(bar), centre(legend)]
 }
 
 const FEED_ICON: Record<FeedItem['kind'], string> = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', topic: '↯', note: '·' }
@@ -695,13 +741,30 @@ const FEED_ICON: Record<FeedItem['kind'], string> = { find: '⌕', read: '≡', 
 const AGE_W = 4
 const FEED_TONE: Record<string, string> = { good: 'success', bad: 'error', warn: 'warning', dim: 'subtle' }
 
+/** Rows the live list shows after its tab, at most. */
+export const LIVE_MAX = 10
+
+/** A display title: trimmed, at most 5 words and 40 characters; undefined when empty. */
+export const titleOf = (v: string | undefined): string | undefined => v?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 40).trim() || undefined
+
 /**
- * The live list for the free rows, as a timeline: a `live` tab, then the age, a `│` spine and what happened, newest
- * first: running sub agents (`now`), then the feed (finds, reads, edits, runs, tests, notes). Long text scrolls as a carousel while running.
- * None under 3 rows or when there is nothing to list.
+ * Names and/or re-anchors the task. Text re-anchors drift (task, taskAt, taskTerms, recent, turns) and starts untitled
+ * unless a title comes with it; a title alone only sets the display title and leaves the anchor untouched.
+ */
+export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms: string[]; recent: string[][]; turns: number; title?: string }>(s: S, text: string | undefined, title: string | undefined, now: number): S {
+  const body = text?.trim() ?? ''
+  const name = titleOf(title)
+  if (body) return { ...s, task: body.slice(0, 80), taskAt: now, taskTerms: [...terms(body)], recent: [], turns: 0, title: name }
+  return name ? { ...s, title: name } : s
+}
+
+/**
+ * The live list for the free rows, as a timeline: a `live` tab, then up to 10 rows of age, a `│` spine and what
+ * happened, newest first: running sub agents (`now`) first and counted in the 10, then the feed. `rows` is the total
+ * with the tab. Long text scrolls as a carousel while running. None under 2 rows or when there is nothing to list.
  */
 export function live(d: Pick<DeckData, 'feed' | 'agents' | 'running'>, w: number, rows: number, frame: number, now: number): Line[] {
-  if (rows < 3) return []
+  if (rows < 2) return []
   const out: Line[] = []
   for (const a of (d.agents ?? []).filter(a => a.endedAt === undefined)) out.push([{ t: 'now'.padStart(AGE_W), c: 'claude' }, { t: ' │ ', c: 'subtle' }, { t: '⌁ ', c: 'claude', b: true }, { t: marquee(`${a.task || 'agent'}${agentTag(a.type) ? ' · ' + agentTag(a.type) : ''}`, Math.max(4, w - AGE_W - 6), frame, d.running), c: 'claude' }])
   for (const f of [...d.feed].reverse()) {
@@ -710,8 +773,25 @@ export function live(d: Pick<DeckData, 'feed' | 'agents' | 'running'>, w: number
     out.push([{ t: age.padStart(AGE_W), c: 'subtle' }, { t: ' │ ', c: 'subtle' }, { t: FEED_ICON[f.kind] + ' ', c: f.tone ? FEED_TONE[f.tone] : 'suggestion' }, { t: marquee(text, Math.max(4, w - AGE_W - 6), frame, d.running), d: true }])
   }
   if (!out.length) return []
-  const tab: Line = [{ t: ' ● live ', bg: d.running ? 'claude' : 'subtle', b: true }, { t: ' ' }, { t: '─'.repeat(Math.max(0, w - 9)), c: 'subtle' }]
-  return [tab, ...out.slice(0, rows - 2).map(l => [{ t: ' ' }, ...l]), []].map(l => clip(l, w))
+  const head: Line = [{ t: ' ● live ', bg: d.running ? 'claude' : 'subtle', b: true }, { t: ` last ${LIVE_MAX} `, d: true }]
+  const tab: Line = [...head, { t: '─'.repeat(Math.max(0, w - len(head))), c: 'subtle' }]
+  return [tab, ...out.slice(0, Math.min(LIVE_MAX, rows - 1)).map(l => [{ t: ' ' }, ...l])].map(l => clip(l, w))
+}
+
+/**
+ * The pane's free rows, exactly `free` of them: blank filler on top, then the pipeline, the strip, a blank row, the
+ * live list. Too few rows drops the strip, then the pipeline, then the live list's oldest rows (its tab stays).
+ */
+export function bottomStack(parts: { pipe: Line[]; strip: Line[]; live: Line[] }, free: number): Line[] {
+  if (free <= 0) return []
+  let { pipe, strip, live: lv } = parts
+  const used = () => pipe.length + strip.length + (lv.length && pipe.length + strip.length ? 1 : 0) + lv.length
+  if (used() > free) strip = []
+  if (used() > free) pipe = []
+  if (used() > free) lv = lv.slice(0, Math.max(1, free))
+  const gap: Line[] = lv.length && pipe.length + strip.length ? [[]] : []
+  const body = [...pipe, ...strip, ...gap, ...lv]
+  return [...Array.from({ length: free - body.length }, (): Line => []), ...body]
 }
 
 /** Whether the deck opens: on unless stored off for the project. */
@@ -724,5 +804,5 @@ export function knowOp(tool: string, input: Record<string, unknown>): 'read' | '
   if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')
-  return a === 'status' || a === 'stale' ? 'read' : ['add', 'remove', 'vision', 'term'].includes(a) ? 'write' : undefined
+  return (KNOW_READ as readonly string[]).includes(a) ? 'read' : (KNOW_WRITE as readonly string[]).includes(a) ? 'write' : undefined
 }

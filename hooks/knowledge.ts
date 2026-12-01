@@ -4,10 +4,10 @@ import { DECISIONS, DIRECTION, SESSIONS_DIR, VISION, appendDecisions, formatDeci
 import type { Decision } from './knowledge/memory'
 import { GRAPH_FILE, findNodes, formatSubgraph, loadGraph, neighbours, refreshGraph, saveGraph, shortestPath } from './knowledge/graph'
 import type { Graph } from './knowledge/graph'
-import { filesFromFeed, formatSession, retainSessions } from './knowledge/retro'
+import { filesFromFeed, formatReceipt, formatSession, retainSessions } from './knowledge/retro'
 import type { Retro } from './knowledge/retro'
 import { SPECS, SPECS_DIR } from './knowledge/memory'
-import { addSpec, formatSpecs, parseSpecs, removeSpec, slug } from './knowledge/specs'
+import { addSpec, formatChecklist, formatSpecs, parseSpecs, removeSpec, slug } from './knowledge/specs'
 
 /**
  * Knowledge store in .claude/helm/knowledge/: index.md (committed area notes), vision.md, direction.md, decisions.md,
@@ -415,7 +415,9 @@ async function writeRetro($: EngineInterface, root: string, args: Record<string,
     await setKey($, RAN_KEY, current)
     await setKey($, PENDING_KEY, '')
   }
-  return `retro saved: ${decisions.length} decisions, session ${id}${folded ? `, folded ${folded} old sessions` : ''}`
+  const t = Array.isArray(args.touched) ? (args.touched as { path?: unknown }[]).map(x => String(x?.path ?? '')).filter(Boolean) : undefined
+  const nFiles = new Set(t ?? (() => { const f = filesFromFeed((Array.isArray(args.feed) ? args.feed : []) as never); return [...f.read, ...f.edited].map(x => x[0]) })()).size
+  return `${formatReceipt(retro, nFiles)}\nretro saved: ${decisions.length} decisions, session ${id}${folded ? `, folded ${folded} old sessions` : ''}`
 }
 
 async function whyNode($: EngineInterface, root: string, node: string): Promise<string> {
@@ -556,7 +558,7 @@ export async function knowledgeSet($: EngineInterface, args: Record<string, unkn
         if (name && !slug(name)) return 'Bad name.'
         if (name) return (await readStrict($, `${root}/${SPECS_DIR}/${slug(name)}.md`)) ?? `No doc named ${name}.`
         const cur = parseSpecs((await readStrict($, `${root}/${SPECS}`)) ?? '')
-        return cur.length ? cur.map((x, i) => `${i + 1}. ${x.name ? `${x.name} (doc): ` : ''}${x.text}`).join('\n') : 'No specs yet.'
+        return formatChecklist(cur)
       }
       default:
         return 'Use add, remove, stale, status, vision, term, graph, path, find, why, refs, retro, approve, spec, unspec or specs.'
