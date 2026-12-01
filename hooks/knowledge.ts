@@ -6,6 +6,8 @@ import { GRAPH_FILE, findNodes, formatSubgraph, loadGraph, neighbours, refreshGr
 import type { Graph } from './knowledge/graph'
 import { filesFromFeed, formatSession, retainSessions } from './knowledge/retro'
 import type { Retro } from './knowledge/retro'
+import { SPECS, SPECS_DIR } from './knowledge/memory'
+import { addSpec, formatSpecs, parseSpecs, removeSpec, slug } from './knowledge/specs'
 
 /**
  * Knowledge store in .claude/helm/knowledge/: index.md (committed area notes), vision.md, direction.md, decisions.md,
@@ -17,8 +19,8 @@ import type { Retro } from './knowledge/retro'
 export type Entry = { topic: string; paths: string[]; note: string }
 export type KnowStats = { entries: number; bytes: number; coverage: number; stale: number; tables?: number; last?: { op: 'read' | 'write'; at: number } }
 
-export const KNOW_READ = ['status', 'stale', 'graph', 'path', 'find', 'why', 'refs'] as const
-export const KNOW_WRITE = ['add', 'remove', 'vision', 'term', 'retro', 'approve'] as const
+export const KNOW_READ = ['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs'] as const
+export const KNOW_WRITE = ['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec'] as const
 const LAST_KEY = 'knowledge.last'
 const PENDING_KEY = 'knowledge.retroPending'
 const SESSION_KEY = 'knowledge.sessionId'
@@ -458,7 +460,8 @@ async function query($: EngineInterface, root: string, action: string, args: Rec
 
 /**
  * The tool action. args: action, topic/paths/note (add), topic (remove), term/text (term), text (vision, find),
- * node/depth (graph, why), from/to (path), symbol (refs), decisions/deadEnds/open/proposals/session/date (retro), vision/direction (approve).
+ * node/depth (graph, why), from/to (path), symbol (refs), decisions/deadEnds/open/proposals/session/date (retro), vision/direction (approve),
+ * spec: text, name?, body? / unspec: n | name | text / specs: name?.
  */
 export async function knowledgeSet($: EngineInterface, args: Record<string, unknown>): Promise<string> {
   const action = asText(args.action)
@@ -525,8 +528,38 @@ export async function knowledgeSet($: EngineInterface, args: Record<string, unkn
         if (d) await $.fs.write(`${root}/${DIRECTION}`, `${d}\n`)
         return `noted: ${v || d}`
       }
+      case 'spec': {
+        const text = asText(args.text), name = asText(args.name), body = typeof args.body === 'string' ? args.body.trim() : ''
+        if (!text) return 'Need text.'
+        if (name && !slug(name)) return 'Bad name.'
+        if (name && !body) return 'Need body for a doc.'
+        return locked(async () => {
+          const cur = parseSpecs((await readStrict($, `${root}/${SPECS}`)) ?? '')
+          await $.fs.write(`${root}/${SPECS}`, formatSpecs(addSpec(cur, name ? { text, name } : { text })))
+          if (name) await $.fs.write(`${root}/${SPECS_DIR}/${slug(name)}.md`, `# ${name}\n\n${body}\n`)
+          return `noted: ${text}`
+        })
+      }
+      case 'unspec': {
+        const ref = args.n !== undefined && args.n !== '' ? String(args.n) : asText(args.name) || asText(args.text)
+        return locked(async () => {
+          const cur = parseSpecs((await readStrict($, `${root}/${SPECS}`)) ?? '')
+          const r = removeSpec(cur, ref)
+          if (!r.removed) return `No spec matches: ${ref}`
+          await $.fs.write(`${root}/${SPECS}`, formatSpecs(r.specs))
+          if (r.removed.name) await removeFile($, `${root}/${SPECS_DIR}/${slug(r.removed.name)}.md`)
+          return `removed: ${r.removed.text}`
+        })
+      }
+      case 'specs': {
+        const name = asText(args.name)
+        if (name && !slug(name)) return 'Bad name.'
+        if (name) return (await readStrict($, `${root}/${SPECS_DIR}/${slug(name)}.md`)) ?? `No doc named ${name}.`
+        const cur = parseSpecs((await readStrict($, `${root}/${SPECS}`)) ?? '')
+        return cur.length ? cur.map((x, i) => `${i + 1}. ${x.name ? `${x.name} (doc): ` : ''}${x.text}`).join('\n') : 'No specs yet.'
+      }
       default:
-        return 'Use add, remove, stale, status, vision, term, graph, path, find, why, refs, retro or approve.'
+        return 'Use add, remove, stale, status, vision, term, graph, path, find, why, refs, retro, approve, spec, unspec or specs.'
     }
     }
   })()

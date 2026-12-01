@@ -322,8 +322,8 @@ test('knowledge: last access is recorded and shown by status', async () => {
   expect((store['knowledge.last'] as { op: string }).op).toBe('read')
   await knowledgeSet($, { action: 'vision', text: 'v' })
   expect((store['knowledge.last'] as { op: string }).op).toBe('write')
-  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs'])
-  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve'])
+  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs'])
+  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec'])
 })
 
 test('knowledge: stats count csv tables, ignoring dotfiles and other files; 0 when list throws', async () => {
@@ -333,4 +333,34 @@ test('knowledge: stats count csv tables, ignoring dotfiles and other files; 0 wh
   expect((await knowledgeStats($ as never))!.tables).toBe(2)
   $.fs.list = async () => { throw new Error('ENOENT') }
   expect((await knowledgeStats($ as never))!.tables).toBe(0)
+})
+
+test('knowledge: spec -> specs -> unspec round trip', async () => {
+  const files: Record<string, string> = {}; const $ = fake(files)
+  expect(await knowledgeSet($, { action: 'spec', text: 'Be fast' })).toBe('noted: Be fast')
+  await knowledgeSet($, { action: 'spec', text: 'be FAST' })
+  expect(await knowledgeSet($, { action: 'specs' })).toBe('1. Be fast')
+  expect(await knowledgeSet($, { action: 'unspec', n: 1 })).toBe('removed: Be fast')
+  expect(await knowledgeSet($, { action: 'specs' })).toBe('No specs yet.')
+})
+test('knowledge: doc spec writes specs/<slug>.md, unspec deletes it; bad names safe', async () => {
+  const files: Record<string, string> = {}; const $ = fake(files)
+  await knowledgeSet($, { action: 'spec', name: '../Auth', text: 'login', body: 'rules' })
+  expect(files['/p/.claude/helm/knowledge/specs/auth.md']).toBe('# ../Auth\n\nrules\n')
+  expect(Object.keys(files).every(k => k.startsWith('/p/.claude/helm/knowledge/'))).toBe(true)
+  expect(await knowledgeSet($, { action: 'specs', name: 'auth' })).toContain('rules')
+  await knowledgeSet($, { action: 'unspec', name: 'auth' })
+  expect('/p/.claude/helm/knowledge/specs/auth.md' in files).toBe(false)
+  expect(await knowledgeSet($, { action: 'spec', name: '///', text: 'x', body: 'b' })).toMatch(/^Error|Bad name/)
+  const before = Object.keys(files).join()
+  expect(await knowledgeSet($, { action: 'spec', name: 'A', text: 'x' })).toContain('Need body')
+  expect(Object.keys(files).join()).toBe(before)
+  expect(await knowledgeSet($, { action: 'specs', name: '!!!' })).toBe('Bad name.')
+})
+test('knowledge: unspec miss returns a message; section never mentions specs', async () => {
+  const $ = fake({}); await knowledgeSet($, { action: 'spec', text: 'Be fast' })
+  expect(await knowledgeSet($, { action: 'unspec', n: 9 })).toBe('No spec matches: 9')
+  expect(await knowledgeSet($, { action: 'unspec', name: 'nope' })).toBe('No spec matches: nope')
+  expect(await knowledgeSet($, { action: 'unspec', text: 'nada' })).toBe('No spec matches: nada')
+  expect((await knowledgeSection($)).toLowerCase()).not.toContain('spec')
 })

@@ -21,6 +21,7 @@ If no `mattpocock-skills:*` skills are in your skill list, add one line after it
 | `/helm:advisor [low \| mid \| high]` | How often the model consults the built-in advisor, with planning as the main trigger. `low`: also on the drafted plan. `mid` (default): plus plan changes and before done. `high`: plus before planning starts, every plan revision and when results do not fit. Applies from the next session, `/clear` or compaction. A project can pin it in `.claude/helm/advisor`. |
 | `/helm:map [topic]` | Map the repo into the knowledge index in `.claude/helm/knowledge/`: one line per area (path and purpose), with the glossary and vision kept in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries. |
 | `/helm:retro` | Record this session's decisions (with why), dead ends, open questions and vision or direction proposals in `.claude/helm/knowledge/`. Catches up on up to 3 earlier sessions. Approves proposals only after you say yes. |
+| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `.claude/helm/knowledge/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes. |
 | `/helm:commit [--dry]` | Commit the staged changes: `type(scope): subject`, bulleted body, no attribution lines. `--dry` only shows the message. |
 | `/helm:help` | This guide. |
 

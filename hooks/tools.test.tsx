@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { handleHelmTool, toolArgs } from './tools'
+import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 
 const memStore = () => {
   const m = new Map<string, unknown>()
@@ -66,4 +66,12 @@ test('testing: an invalid value leaves the stored level unchanged', async () => 
 test('toolArgs: drops tool, tool_use_id and agentId, keeps the rest', () => {
   expect(toolArgs({ tool: 'mcp__helm__deck', tool_use_id: 'u1', agentId: 'a1', action: 'task', text: 'x' }))
     .toEqual({ action: 'task', text: 'x' })
+})
+
+test('tools: knowledge schema has spec actions and name, body, n', async () => {
+  const tools: { name: string; inputSchema: { properties: Record<string, { enum?: string[] }> } }[] = []
+  await registerHelmTools({ tool: { register: async (t: never) => { tools.push(t) } } } as never)
+  const k = tools.find(t => t.name === 'knowledge')!
+  for (const p of ['name', 'body', 'n']) expect(p in k.inputSchema.properties).toBe(true)
+  for (const a of ['spec', 'unspec', 'specs']) expect(k.inputSchema.properties.action!.enum).toContain(a)
 })

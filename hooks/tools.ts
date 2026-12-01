@@ -97,7 +97,8 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
     description:
       'Project knowledge graph and memory (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
       'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
-      'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved).',
+      'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved), ' +
+      'spec (text, name?, body?), unspec (n | name | text), specs (name?).',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -107,6 +108,9 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         paths: { type: 'array', items: { type: 'string' } },
         note: { type: 'string' },
         text: { type: 'string' },
+        name: { type: 'string' },
+        body: { type: 'string' },
+        n: { type: 'number' },
         term: { type: 'string' },
         node: { type: 'string' },
         depth: { type: 'number' },
