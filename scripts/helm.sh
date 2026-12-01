@@ -10,7 +10,7 @@ ID=$PLUGIN@$MARKETPLACE
 SP=superpowers@claude-plugins-official
 MP=mattpocock-skills@claude-plugins-official
 AD=i-have-adhd@i-have-adhd AD_MKT=ayghri/i-have-adhd
-ALL="helm superpowers mattpocock"
+ALL="helm superpowers mattpocock adhd"
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
   B=$(printf '\033[1m') D=$(printf '\033[2m') R=$(printf '\033[0m') G=$(printf '\033[32m')
@@ -110,12 +110,32 @@ install_adhd() {
   else claude plugin marketplace add "$AD_MKT" >/dev/null 2>&1; install_plugin "$AD" i-have-adhd; fi
 }
 
+# installed_anywhere <id>: 0 when any scope or project has the plugin. A failed listing counts as installed.
+installed_anywhere() {
+  has_claude || return 1
+  if command -v jq >/dev/null 2>&1; then
+    out=$(claude plugin list --json 2>/dev/null) || return 0
+    r=$(printf '%s' "$out" | jq -r --arg id "$1" 'any(.[]; .id == $id)' 2>/dev/null) || return 0
+    [ "$r" = true ]
+  else
+    out=$(claude plugin list 2>/dev/null) || return 0
+    printf '%s' "$out" | grep -q "$1"
+  fi
+}
+# drop_marketplace <name> <id> <label>: unregister a marketplace once its plugin is installed nowhere.
+drop_marketplace() {
+  if installed_anywhere "$2"; then miss "$3 marketplace kept: plugin still installed elsewhere"
+  elif ! has_claude; then miss "$3 marketplace not removed: claude not found"
+  elif claude plugin marketplace remove "$1" >/dev/null 2>&1; then done_ "$3 marketplace removed"
+  else miss "$3 marketplace not registered"; fi
+}
 uninstall_helm() {
   has_claude && claude plugin uninstall "$ID" --scope "$SCOPE" >/dev/null 2>&1 && done_ "helm removed ($SCOPE)" || miss "helm not installed at $SCOPE scope"
+  drop_marketplace helm "$ID" helm
 }
 uninstall_superpowers() { uninstall_plugin "$SP" superpowers; }
 uninstall_mattpocock() { uninstall_plugin "$MP" 'Matt Pocock skills'; }
-uninstall_adhd() { uninstall_plugin "$AD" i-have-adhd; }
+uninstall_adhd() { uninstall_plugin "$AD" i-have-adhd; drop_marketplace i-have-adhd "$AD" i-have-adhd; }
 
 # helm already installed: update it; otherwise install it.
 helm_action() { if at_scope "$ID"; then cmd_update; else install_helm; fi; }
@@ -205,8 +225,7 @@ cmd_help() {
   [ -t 1 ] && [ -z "$NO_COLOR" ] && [ -n "$TERM" ] && printf '\033[H\033[2J'
   version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
   printf '\n  %s⎈ %shelm%s %sv%s · Claude Code plugin%s\n\n' "$M" "$B" "$R" "$D" "$version" "$R"
-  printf '    %smake setup%s    install / update or remove helm, superpowers and Matt Pocock skills %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
-  printf '    %smake setup PIECES=adhd%s   also add i-have-adhd %s(optional)%s\n' "$C" "$R" "$D" "$R"
+  printf '    %smake setup%s    install / update or remove helm, superpowers, Matt Pocock skills and i-have-adhd %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake remove%s   uninstall pieces %s(asks where and what, then confirms)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake status%s   what is installed, and where\n' "$C" "$R"
   printf '    %smake check%s    validate the plugin and run the tests\n' "$C" "$R"

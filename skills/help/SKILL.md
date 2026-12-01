@@ -44,7 +44,7 @@ helm's system prompt routes each stage to a skill. superpowers and mattpocock-sk
 
 Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
 
-`i-have-adhd` is optional: `make setup PIECES=adhd`. helm never turns it on; it stays off until you run `/i-have-adhd`.
+`make setup` installs `i-have-adhd` and `make remove` removes it with its marketplace. Installed does not mean active: helm never turns it on; it stays off until you run `/i-have-adhd`.
 
 ## The task
 The current task lives in `.claude/helm/task.md` (git-ignored). Each approved `/helm:prompt` replaces it, and its goal anchors the deck.

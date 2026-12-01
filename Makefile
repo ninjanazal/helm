@@ -20,16 +20,16 @@ LEGACY := local global unlocal unglobal doctor install plugin plugin-remove supe
 
 local:
 	$(call now,setup)
-	@SCOPE=local PIECES='helm superpowers mattpocock' $(HELM) setup
+	@SCOPE=local $(HELM) setup
 global:
 	$(call now,setup)
-	@SCOPE=user PIECES='helm superpowers mattpocock' $(HELM) setup
+	@SCOPE=user $(HELM) setup
 unlocal:
 	$(call now,remove)
-	@SCOPE=local PIECES='helm superpowers mattpocock' HELM_YES=1 $(HELM) remove
+	@SCOPE=local HELM_YES=1 $(HELM) remove
 unglobal:
 	$(call now,remove)
-	@SCOPE=user PIECES='helm superpowers mattpocock' HELM_YES=1 $(HELM) remove
+	@SCOPE=user HELM_YES=1 $(HELM) remove
 doctor:
 	$(call now,status)
 	@$(HELM) status

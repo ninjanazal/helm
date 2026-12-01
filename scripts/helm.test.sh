@@ -17,16 +17,26 @@ run()  { reset; HELM_INTERACTIVE=1 sh scripts/helm.sh "$@" > "$T/out" 2>&1; }
 
 printf '1\n\n' | run setup
 has "$T/calls" 'plugin install helm --marketplace' && has "$T/calls" 'superpowers@claude-plugins-official --scope local' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope local' \
-  && ! has "$T/calls" 'mcp add' && ! has "$T/calls" 'i-have-adhd' && ok 'setup: defaults install every piece locally' || bad 'setup: defaults install every piece locally'
+  && ! has "$T/calls" 'mcp add' && ok 'setup: defaults install every piece locally' || bad 'setup: defaults install every piece locally'
+
+m=$(grep -n 'plugin marketplace add ayghri/i-have-adhd' "$T/calls" | head -1 | cut -d: -f1)
+i=$(grep -n 'plugin install i-have-adhd@i-have-adhd --scope local' "$T/calls" | head -1 | cut -d: -f1)
+[ -n "$m" ] && [ -n "$i" ] && [ "$m" -lt "$i" ] && ok 'setup: defaults add the adhd marketplace then install it' || bad 'setup: defaults add the adhd marketplace then install it'
 
 printf '2\n\n' | run setup
-has "$T/calls" 'superpowers@claude-plugins-official --scope user' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope user' \
+has "$T/calls" 'i-have-adhd@i-have-adhd --scope user' && has "$T/calls" 'superpowers@claude-plugins-official --scope user' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope user' \
   && has "$T/calls" 'install helm --marketplace .* --scope user' \
   && ok 'setup: every project installs everything there' || bad 'setup: every project installs everything there'
 
 printf '1\n\n2\ny\n' | run setup
-has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall superpowers' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
+has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'marketplace remove i-have-adhd' && has "$T/calls" 'marketplace remove helm' && has "$T/calls" 'uninstall superpowers' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
   && ok 'setup: remove choice removes after confirm' || bad 'setup: remove choice removes after confirm'
+
+printf '[{"id":"i-have-adhd@i-have-adhd","scope":"user"}]\n' > "$T/list.json"
+printf '1\n\n2\ny\n' | run setup
+! has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove keeps the marketplace while installed elsewhere' || bad 'setup: remove keeps the marketplace while installed elsewhere'
+rm -f "$T/list.json"
+export STUB_FAIL='claude plugin list*'; printf '1\n\n2\ny\n' | run setup; unset STUB_FAIL; ! has "$T/calls" 'marketplace remove' && ok 'setup: remove keeps the marketplace when listing fails' || bad 'setup: remove keeps the marketplace when listing fails'
 
 reset; PIECES=adhd sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1
 m=$(grep -n 'plugin marketplace add ayghri/i-have-adhd' "$T/calls" | head -1 | cut -d: -f1)
