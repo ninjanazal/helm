@@ -28,6 +28,10 @@ function scheduleRefresh($: Parameters<typeof refreshKnowledgeGraph>[0]) {
  * called from here rather than registered on their own. Every hook falls through to next(e) on error: helm is
  * display and tooling only and must never break a turn.
  */
+/** One-shot nudge while the deck has a task but no title yet. */
+export const nameTaskText = (d: { task?: string; title?: string }) =>
+  d.task && !d.title ? 'Name this task: call mcp__helm__deck with {"action":"task","title":"<=5-word outcome title>"}, no text.' : ''
+
 export const register: Register = (on, options) => {
   registerDeck(on, options)
 
@@ -84,6 +88,10 @@ export const register: Register = (on, options) => {
     try {
       const session = (e as { sessionId?: string }).sessionId ?? (await $.session.cwd().catch(() => 'default')) ?? 'default'
       text = helmIsOn() ? autoSkillText(suggestSkills(await deckData($), Date.now()), session) : ''
+      if (helmIsOn()) {
+        const name = nameTaskText(await deckData($))
+        if (name) text = text ? `${text}\n${name}` : name
+      }
     } catch { /* display only */ }
     return next(text ? { ...e, context: [...(e.context ?? []), text] } : e)
   }).catch(($, e, next) => next(e))

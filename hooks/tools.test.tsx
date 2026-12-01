@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
+import { cutTitle, handleHelmTool, registerHelmTools, toolArgs } from './tools'
 
 const memStore = () => {
   const m = new Map<string, unknown>()
@@ -74,4 +74,16 @@ test('tools: knowledge schema has spec actions and name, body, n', async () => {
   const k = tools.find(t => t.name === 'knowledge')!
   for (const p of ['name', 'body', 'n']) expect(p in k.inputSchema.properties).toBe(true)
   for (const a of ['spec', 'unspec', 'specs']) expect(k.inputSchema.properties.action!.enum).toContain(a)
+})
+
+test('deck task: no text and no title is an error', async () => {
+  const r = await handleHelmTool(fake(), 'mcp__helm__deck', { action: 'task' })
+  expect(JSON.stringify(r)).toContain('needs text or title')
+})
+
+test('cutTitle: trims, cuts to 40 chars, empty is undefined; set_task schema accepts title', async () => {
+  expect(cutTitle('  ' + 'x'.repeat(60))).toBe('x'.repeat(40))
+  expect(cutTitle('  ')).toBe(undefined)
+  expect(cutTitle(5)).toBe(undefined)
+  expect(cutTitle('one two three four five six')).toBe('one two three four five')
 })

@@ -10,7 +10,7 @@ The person prefers a complete input and a better result over a terse one. Your j
 prompt, not to do the work. Every step below runs, every time, however clear the request looks.
 
 ## 0. Re-anchor the deck
-Call `mcp__helm__deck` with `{ "action": "task", "text": "<the request, one line, at most 80 characters>" }`. Do not show its reply.
+Call `mcp__helm__deck` with `{ "action": "task", "text": "<the request, one line, at most 80 characters>", "title": "<short outcome title, at most 5 words, not the first words of the request>" }`. Do not show its reply.
 If `$ARGUMENTS` is empty, ask in one line what the task is, then continue.
 
 ## 1. Ground it (cheap, before asking anything)
@@ -119,7 +119,7 @@ Show the prompt in one fenced block, then one line: "Approve it, edit it, or cha
 - Do not start the work in this step, even if they say "run it": approval comes first, then step 6.
 
 ## 6. Save it and stop
-On approval call `mcp__helm__set_task` with `{ "prompt": "<the approved prompt, whole>", "goal": "<the goal in one line>" }`.
+On approval call `mcp__helm__set_task` with `{ "prompt": "<the approved prompt, whole>", "goal": "<the goal in one line>", "title": "<short outcome title, at most 5 words>" }`.
 Then stop and say, in one line, that it is saved and that "go" starts it here: following the helm pipeline: grilling (mattpocock-skills) then writing-plans, or /mattpocock-skills:to-spec and to-tickets when the repo's tracker is set up (otherwise straight from the prompt, as the contract), finishing with
 the `<output>` report checked against `<acceptance>`. If the prompt has a `<split>`, "go" dispatches its units
 to sub agents (parallel where independent) instead of doing them in the host.

@@ -16,6 +16,8 @@ export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 
 export type DeckState = {
   task?: string
+  /** The short display title (at most 5 words), set by Claude; `task` stays the drift anchor. */
+  title?: string
   taskAt?: number
   taskTerms: string[]
   recent: string[][]

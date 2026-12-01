@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { LEAN_ID } from './lean'
 import { CALM_ID } from './calm'
 import { TESTING_ID } from './testing'
+import { nameTaskText } from './register'
 
 // Every helm section reads through engine calls it already catches, so a failing engine call can not make a
 // section reject; the `.catch(() => '')` per section in register.tsx guards a bug inside a section, which tests can not reach.
@@ -30,4 +31,10 @@ test('prompt.compose: calm is in the prompt by default and gone when stored off'
   expect(await ids()).toContain(CALM_ID)
   calm = 'off'
   expect(await ids()).not.toContain(CALM_ID)
+})
+
+test('nameTaskText: nudges only while a task has no title', () => {
+  expect(nameTaskText({ task: 'x' })).toContain('Name this task')
+  expect(nameTaskText({ task: 'x', title: 'Fix login' })).toBe('')
+  expect(nameTaskText({})).toBe('')
 })

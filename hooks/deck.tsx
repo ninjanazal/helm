@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
-import { COMMIT_RE, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, drift, isDeckOn, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, LIVE_MAX, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, drift, isDeckOn, bottomStack, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, topicShift, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -110,6 +110,7 @@ function view(s: DeckState): DeckData {
   const recent = new Set(s.recent.flat())
   return {
     ...s,
+    title: s.title,
     limits: s.limits ?? [],
     drift: drift(pct, topicShift(new Set(s.taskTerms), recent), s.turns),
     running,
@@ -157,13 +158,16 @@ export const registerDeck: Register = on => {
     const p: Phase = running && e.props.isPromptCovered ? { kind: 'waiting' } : running ? phase : { kind: 'idle' }
     const v = { ...view(s), phase: p }
     const lines = layout(deck(v, w - 1, f, now), w, f, running)
-    // the live list and the pipeline only in a docked pane's free rows: inline, the frame fits the tree, so no row is free
-    const free = e.props.placement === 'dock' ? (e.props.scroll?.bodyRows ?? 0) - lines.length : 0
-    const strip = free >= PIPE_ROWS + KNOW_ROWS ? knowStrip({ ...know, mix: s.mix }, now, w - 1, KNOW_ROWS) : []
-    const pipe = pipeline(p, f, w - 1, free - strip.length, s.cur && !s.curDone ? totalTok(s) - s.cur.tok0 : 0)
-    const list = live(v, w, free - strip.length - pipe.length, f, now)
-    lines.push(...list)
-    if (pipe.length) lines.push(...Array.from({ length: free - list.length - strip.length - PIPE_ROWS }, () => []), ...[...pipe, ...strip].map(l => [{ t: ' ' }, ...l]))
+    const strip = knowStrip({ ...know, mix: s.mix }, now, w - 1, KNOW_ROWS).map(l => [{ t: ' ' }, ...l])
+    const pipe = pipeline(p, f, w - 1, PIPE_ROWS, s.cur && !s.curDone ? totalTok(s) - s.cur.tok0 : 0).map(l => [{ t: ' ' }, ...l])
+    const list = live(v, w, LIVE_MAX + 1, f, now)
+    const bodyRows = e.props.placement === 'dock' ? (e.props.scroll?.bodyRows ?? 0) : 0
+    if (bodyRows > 0) {
+      lines.splice(Math.max(0, bodyRows - list.length))
+      lines.push(...bottomStack({ pipe, strip, live: list }, bodyRows - lines.length))
+    } else {
+      lines.push(...pipe, ...strip, ...(list.length ? [[]] : []), ...list)
+    }
     return (
       <Box flexDirection="column" width={cols} paddingX={1}>
         {lines.map((l, i) => (
@@ -402,10 +406,10 @@ export async function deckOpenNow($: EngineInterface): Promise<string> {
 }
 
 /** Re-anchors the task: drift and turn counts start again from it. */
-export async function deckTask($: EngineInterface, text: string): Promise<string> {
+export async function deckTask($: EngineInterface, text?: string, title?: string): Promise<string> {
   const now = await $.clock.now()
-  await set($, s => ({ ...s, task: text.slice(0, 80), taskAt: now, taskTerms: [...terms(text)], recent: [], turns: 0 }))
-  return `Deck task set: ${text}`
+  await set($, s => anchorTask(s, text, title, now))
+  return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }
 
 export async function deckReset($: EngineInterface): Promise<string> {

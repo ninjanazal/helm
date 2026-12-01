@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
-import type { DeckData, FiveSample } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import type { DeckData, FiveSample, Line } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
-  task: 'Add GDScript support to the parser', taskAt: 0, turns: 12, model: 'opus-5-5', effort: 'medium', branch: 'main', changes: { files: 3, added: 40, removed: 7 },
+  task: 'Add GDScript support to the parser', title: 'Add GDScript support', taskAt: 0, turns: 12, model: 'opus-5-5', effort: 'medium', branch: 'main', changes: { files: 3, added: 40, removed: 7 },
   ctx: { tokens: 118000, window: 200000, percent: 59 }, limits: [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }],
   compactions: 1, cost: 4.8, tokens: { input: 1000, output: 2000, cacheRead: 9000, cacheWrite: 1000 },
   touched: [{ path: 'hooks/deck.tsx', edited: true }, { path: 'hooks/tools.ts', edited: false }, { path: 'src/parser/query.rs', edited: false }],
@@ -61,7 +61,7 @@ test('deck: every section, fits the width, animates only while running', () => {
   expect(text(deck(data({ drift: drift(95, 1, 60) }), 46, 0, now))).toContain('start a fresh session')
   expect(text(deck(data({ touched: undefined }), 46, 0, now))).not.toContain('edited')
   // unknown figures are hidden, not shown as zero
-  const fresh = text(deck(data({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, task: undefined }), 46, 0, now))
+  const fresh = text(deck(data({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, task: undefined, title: undefined, taskAt: undefined }), 46, 0, now))
   expect(fresh).not.toContain('tokens 0')
   expect(fresh).toContain('your next prompt becomes the task')
   // tokens: in = input + cache writes, out = output; no $/h rate
@@ -77,28 +77,72 @@ test('deck: every section, fits the width, animates only while running', () => {
   expect(fmtDur((145 * 60 + 17) * 60_000)).toBe('6d 1h')
 })
 
-test('task: goal, now, model / effort / lean chips, then the facts wrapped without cutting an item', () => {
-  const [top, ...rest] = deck(data(), 30, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join(''))
-  expect(top).toContain('Add GDScript')
-  expect(rest.join('|')).toBe('     opus-5-5  ▰▰▱▱ medium||  1h 00m · 12 turns · ⎇ main|        3 files +40 −7|      ✎ 1 edited 2 read')
-  // the live state is not repeated in the task section
-  const busy = deck(data({ running: true, phase: { kind: 'tool', verb: 'editing', target: 'hooks/deck.tsx' } }), 40, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join(''))
+const body = (x: Partial<DeckData>, w: number) => deck(data(x), w, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join(''))
+
+test('task: centred title, stats, branch, then the model box; the title replaces the prompt', () => {
+  const rows = body({}, 42)
+  expect(rows[0]!.trim()).toBe('◎ Add GDScript support')
+  expect(rows[1]!.trim()).toBe('1h 00m · 12 turns · 3 files +40 −7')
+  expect(rows[2]!.trim()).toBe('✎ 1 edited 2 read')
+  expect(rows[3]!.trim()).toBe('⎇ main')
+  expect(rows[4]!.trim()).toMatch(/^╭─+╮$/)
+  expect(rows.at(-1)!.trim()).toMatch(/^╰─+╯$/)
+  expect(rows.join('\n')).toContain('opus-5-5')
+  expect(rows.join('\n')).not.toContain('the parser')
+  expect(body({ running: false }, 42)[0]!.trim()).toBe('✔ Add GDScript support')
+  const busy = body({ running: true, phase: { kind: 'tool', verb: 'editing', target: 'hooks/deck.tsx' } }, 40)
   expect(busy.join('|')).not.toMatch(/editing|idle|writing/)
-  // the model chip is a fill in a theme colour
-  expect(deck(data(), 40, 0, 3.6e6)[0]!.body[1]![1]).toMatchObject({ t: ' opus-5-5 ', bg: 'claude' })
+  expect(deck(data(), 40, 0, 3.6e6)[0]!.body.flat().find(s => s.t === ' opus-5-5 ')).toMatchObject({ bg: 'claude' })
+})
+
+test('task: untitled shows naming task… and never the prompt text', () => {
+  const t = body({ title: undefined }, 42).join('\n')
+  expect(t).toContain('naming task…')
+  expect(t).not.toContain('GDScript')
+  expect(body({ title: undefined, task: undefined, taskAt: undefined }, 42).join('\n')).toContain('your next prompt becomes the task')
+})
+
+test('task: box rows are boxed, columns fit or fall to one, calm is centred, no box under 40', () => {
+  const all = { lean: 'full', workload: 'always', testing: 'thorough', advisor: 'mid', calm: 'on' } as const
+  const wide = body(all, 80)
+  expect(wide.some(l => l.includes('lean ▰▰ full') && l.includes('workload ▰▰ always'))).toBe(true)
+  expect(wide.some(l => l.includes('testing ▰▰ thorough') && l.includes('advisor ▰▱ mid'))).toBe(true)
+  const calm = wide.find(l => l.includes('calm'))!
+  const m = /^ │( *)calm ▰ on( *)│$/.exec(calm)!
+  expect(Math.abs(m[1]!.length - m[2]!.length)).toBeLessThanOrEqual(1)
+  expect(wide.some(l => l.includes('─────') && !l.includes('╭') && l.includes('─'.repeat(10)))).toBe(true)
+  const one = body(all, 42)
+  expect(one.some(l => l.includes('lean') && l.includes('workload'))).toBe(false)
+  expect(one.some(l => l.includes('calm ▰ on') && l.includes('│'))).toBe(true)
+  const narrow = body(all, 30)
+  expect(narrow.some(l => /[╭╮│╰╯]/.test(l))).toBe(false)
+  const nc = narrow.find(l => l.includes('calm'))!
+  const lp = nc.length - nc.trimStart().length
+  expect(Math.abs(lp - (30 - lp - nc.trim().length))).toBeLessThanOrEqual(1)
+  expect(body({ lean: undefined }, 80).some(l => l.includes('lean'))).toBe(false)
+  for (const w of [24, 30, 39, 40, 42, 60, 80]) for (const l of body({ ...all, delegated: 100, advisorModel: 'haiku' }, w)) expect([...l].length).toBeLessThanOrEqual(w)
+})
+
+test('task: delegated %, advisor name and the weaker warning still render', () => {
+  const t = (w: number, x: Partial<DeckData>) => body({ advisor: 'mid', workload: 'always', ...x }, w).join('\n')
+  expect(t(80, { tokens: { input: 200, output: 100, cacheRead: 0, cacheWrite: 0 }, delegated: 100 })).toContain('25% delegated')
+  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'haiku' })).toContain('⚠ weaker')
+  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).toContain('mid opus')
+  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).not.toContain('⚠')
+  expect(t(80, { model: 'sonnet-5-5' })).not.toContain('mid opus')
 })
 
 test('focus: the task keywords, and why it drifts only once it does', () => {
   const rows = (x: object, w = 60) => deck(data(x), w, 0, 3.6e6).find(s => s.id === 'focus')!.body.map(l => l.map(s => s.t).join(''))
   const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['deck', 'invoice', 'billing']], turns: 9 }
-  expect(rows({ ...base, drift: drift(10, 0, 2) })[1]).toContain('Add GDScript support to the parser')
+  expect(rows({ ...base, drift: drift(10, 0, 2) })[1]).toContain('Add GDScript support')
   expect(rows({ ...base, drift: drift(10, 0, 2) })[2]).toContain('editing hooks/deck-core.ts')
   expect(rows({ ...base, drift: drift(10, 0, 2) })).toHaveLength(3)
   expect(rows({ ...base, drift: drift(95, 0.5, 2) }).slice(3).join(' ')).toBe('Drifting: the context is 95% full; recent prompts are about invoice, billing, not the task.')
   expect(rows({ ...base, drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts are about invoice, billing, not the task; the context is 50% full.')
   expect(rows({ ...base, drift: drift(30, 0.6, 60) }).slice(3).join(' ')).toBe('Drifting: 9 turns on this task; recent prompts are about invoice, billing, not the task; the context is 30% full.')
   // no task yet: no focus line
-  expect(rows({ taskTerms: [], task: undefined, cur: undefined, drift: drift(10, 0, 2) })).toHaveLength(1)
+  expect(rows({ taskTerms: [], task: undefined, title: undefined, cur: undefined, drift: drift(10, 0, 2) })).toHaveLength(1)
 })
 
 test('marquee: fits as is; too long scrolls while running, is cut with … when idle', () => {
@@ -114,13 +158,46 @@ test('live: a tab, then a timeline (age │ what), running agents first, the fee
   const feed = [{ at: 0, kind: 'read' as const, text: 'deck.tsx' }, { at: 60_000, kind: 'edit' as const, text: 'deck-core.ts', tone: 'good' as const }]
   const ls = live({ feed, agents: [agent('a')], running: true }, 40, 10, 0, 120_000).map(l => l.map(s => s.t).join(''))
   expect(ls[0]).toContain('● live')
+  expect(ls[0]).toContain('last 10')
   expect(ls[1]).toMatch(/^  now │ ⌁ /)
   expect(ls[2]).toMatch(/^ +1m │ ✎ deck-core\.ts/)
   expect(ls[3]).toMatch(/^ +2m │ ≡ deck\.tsx/)
+  expect(ls).toHaveLength(4)
   for (const l of ls) expect([...l].length).toBeLessThanOrEqual(40)
-  expect(live({ feed, running: true }, 40, 4, 0, 0).length).toBe(4)
-  expect(live({ feed, running: true }, 40, 2, 0, 0)).toEqual([])
+  expect(live({ feed, running: true }, 40, 2, 0, 0).length).toBe(2)
+  expect(live({ feed, running: true }, 40, 1, 0, 0)).toEqual([])
   expect(live({ feed: [], running: true }, 40, 10, 0, 0)).toEqual([])
+})
+
+test('live: caps at 10 rows including running agents, newest first', () => {
+  const feed = Array.from({ length: 12 }, (_, i) => ({ at: i * 1000, kind: 'read' as const, text: `f${i}` }))
+  const ls = live({ feed, running: true }, 40, 30, 0, 60_000).map(l => l.map(s => s.t).join(''))
+  expect(ls).toHaveLength(11)
+  expect(ls[1]).toContain('f11')
+  expect(ls[10]).toContain('f2')
+  const withAgents = live({ feed, agents: [agent('a'), agent('b')], running: true }, 40, 30, 0, 60_000).map(l => l.map(s => s.t).join(''))
+  expect(withAgents).toHaveLength(11)
+  expect(withAgents.filter(l => l.includes('now'))).toHaveLength(2)
+  expect(withAgents[10]).toContain('f4')
+})
+
+test('bottomStack: exactly free rows; drops strip, then pipe, then the oldest live rows', () => {
+  const L = (t: string): Line => [{ t }]
+  const parts = { pipe: [L('P')], strip: [L('S1'), L('S2')], live: [L('tab'), ...Array.from({ length: 10 }, (_, i) => L('r' + i))] }
+  const flat = (r: Line[]) => r.map(l => l.map(s => s.t).join(''))
+  for (const free of [2, 6, 12, 20]) expect(bottomStack(parts, free)).toHaveLength(free)
+  expect(bottomStack(parts, 0)).toEqual([])
+  const full = flat(bottomStack(parts, 20))
+  expect(full.slice(0, 5)).toEqual(['', '', '', '', ''])
+  expect(full.slice(5)).toEqual(['P', 'S1', 'S2', '', 'tab', ...Array.from({ length: 10 }, (_, i) => 'r' + i)])
+  const s12 = flat(bottomStack(parts, 12))
+  expect(s12).not.toContain('P')
+  expect(s12).not.toContain('S1')
+  expect(s12.at(-1)).toBe('r9')
+  expect(flat(bottomStack(parts, 6))).toEqual(['tab', 'r0', 'r1', 'r2', 'r3', 'r4'])
+  expect(flat(bottomStack(parts, 2))).toEqual(['tab', 'r0'])
+  expect(flat(bottomStack(parts, 1))).toEqual(['tab'])
+  expect(flat(bottomStack({ ...parts, live: [] }, 4))).toEqual(['', 'P', 'S1', 'S2'])
 })
 
 test('deck: fits 24, 40 and 80 columns with 0 or 2 agents; empty sections are absent; no checks section', () => {
@@ -376,40 +453,6 @@ test('turns: no turns section; the header shows the lean level next to effort', 
   expect(head()).not.toContain('lean')
 })
 
-test('task: lean and workload share a line, wrapping when narrow', () => {
-  const rows = deck(data({ lean: 'full', workload: 'always' }), 60, 0, 3.6e6)[0]!.body
-  const line = (k: string) => rows.find(l => l.map(s => s.t).join('').trim().startsWith(k))!
-  expect(line('lean').map(s => s.t).join('').trim()).toBe('lean ▰▰ full  workload ▰▰ always')
-  expect(line('lean').filter(s => s.c === 'success' && s.b).map(s => s.t.trim())).toEqual(['full', 'always'])
-  // too narrow for both: workload wraps to its own line
-  const narrow = deck(data({ lean: 'full', workload: 'always' }), 30, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('').trim())
-  expect(narrow).toContain('lean ▰▰ full')
-  expect(narrow.some(l => l.startsWith('workload'))).toBe(true)
-  expect(deck(data(), 60, 0, 3.6e6)[0]!.body.some(l => l.map(s => s.t).join('').includes('workload'))).toBe(false)
-})
-
-test('task: testing joins the settings row, wraps when narrow, absent when unset', () => {
-  const text = (w: number, d = data({ lean: 'full', workload: 'always', testing: 'thorough' })) => deck(d, w, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('').trim())
-  // centred 2x2 grid: lean | workload on one row, testing alone on the next
-  expect(text(80)).toContain('lean ▰▰ full         workload ▰▰ always')
-  expect(text(80)).toContain('testing ▰▰ thorough')
-  const narrow = text(30)
-  expect(narrow.some(l => l.startsWith('testing'))).toBe(true)
-  expect(narrow.some(l => l.startsWith('lean') && l.includes('testing'))).toBe(false)
-  expect(text(80, data({ lean: 'full' })).some(l => l.includes('testing'))).toBe(false)
-})
-
-test('task: the calm chip is a fifth chip alone on a third row', () => {
-  const rows = (w: number, calm?: 'off' | 'on') => deck(data({ lean: 'full', workload: 'always', testing: 'thorough', advisor: 'mid', calm }), w, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('').trim())
-  const wide = rows(80, 'on')
-  const at = wide.indexOf('calm ▰ on')
-  expect(at).toBeGreaterThan(wide.findIndex(l => l.startsWith('testing')))
-  expect(wide.some(l => l.includes('calm') && (l.includes('testing') || l.includes('lean')))).toBe(false)
-  expect(rows(80, 'off')).toContain('calm ▱ off')
-  expect(rows(30, 'on')).toContain('calm ▰ on')
-  expect(rows(80).some(l => l.startsWith('calm'))).toBe(false)
-})
-
 test('brailleLine: exact cells for flat, rising, drop, multi-row, partial and clamped', () => {
   expect(brailleLine([50, 50, 50, 50], 2, 1)).toEqual(['⠒⠒'])
   expect(brailleLine([0, 100], 1, 1)).toEqual(['⡜'])
@@ -504,35 +547,28 @@ test('usage: the 5h bar stays when the chart shows, and the chart is scaled to i
   expect(rows(1).some(x => /[⠁-⣿]/.test(x))).toBe(false)
 })
 
-test('pipeline: each phase draws its own row, idle is still, short or narrow draws nothing', () => {
+test('pipeline: one centred pill per phase, idle is dim and still, short or narrow draws nothing', () => {
   const THEME = new Set(['claude', 'success', 'warning', 'error', 'suggestion', 'subtle', undefined])
-  const BG = new Set(['claude', 'warning', 'suggestion', undefined])
   const str = (ls: ReturnType<typeof pipeline>) => ls.map(l => l.map(s => s.t).join('')).join('\n')
   const phases = [{ kind: 'thinking' as const }, toolPhase('Edit', { file_path: '/r/hooks/deck.tsx' }), { kind: 'waiting' as const }, { kind: 'idle' as const }]
-  const drawn = phases.map(p => pipeline(p, 6, 30, 3, 12_000))
+  const drawn = phases.map(p => pipeline(p, 2, 40, 1, 5700))
   expect(new Set(drawn.map(str)).size).toBe(4)
   for (const ls of drawn) {
-    expect(ls.length).toBe(3)
-    for (const l of ls) { expect(len(l)).toBeLessThanOrEqual(30); for (const s of l) { expect(THEME.has(s.c)).toBe(true); expect(BG.has(s.bg)).toBe(true) } }
+    expect(ls.length).toBe(1)
+    for (const l of ls) { expect(len(l)).toBeLessThanOrEqual(40); for (const s of l) { expect(THEME.has(s.c)).toBe(true); expect(THEME.has(s.bg)).toBe(true) } }
   }
-  expect(str(drawn[0]!)).toContain('thinking · 12k this turn')
-  expect(str(drawn[1]!)).toContain('editing hooks/deck.tsx')
-  expect(str(drawn[1]!)).toContain('✎ editing')
+  expect(str(drawn[0]!).trim()).toBe('⠹ model · thinking 5.7k')
+  expect(str(pipeline({ kind: 'thinking' }, 0, 40, 1)).trim()).toBe('⠋ model · thinking')
+  expect(str(drawn[1]!)).toContain('✎ editing hooks/deck.tsx')
   expect(drawn[1]![0]!.find(s => s.bg)).toMatchObject({ bg: 'suggestion' })
-  expect(str(pipeline({ kind: 'idle' }, 0, 30, 3))).toBe(str(pipeline({ kind: 'idle' }, 77, 30, 3)))
-  expect(str(pipeline({ kind: 'thinking' }, 0, 30, 3))).not.toBe(str(pipeline({ kind: 'thinking' }, 2, 30, 3)))
-  expect(pipeline({ kind: 'thinking' }, 0, 30, 2)).toEqual([])
-  expect(pipeline({ kind: 'thinking' }, 0, 23, 3)).toEqual([])
-  expect(pipeline(toolPhase('Bash', { command: 'make check 2>&1' }), 0, 40, 3)[2]!.map(s => s.t).join('').trim()).toBe('⠋ testing make check')
-})
-
-test('task: advisor model warns when weaker than the session model', () => {
-  const text = (w: number, d: Partial<Parameters<typeof data>[0]>) => deck(data({ advisor: 'mid', ...d }), w, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('').trim())
-  expect(text(80, { model: 'sonnet-5-5', advisorModel: 'haiku' }).some(l => l.includes('⚠ weaker'))).toBe(true)
-  expect(text(80, { model: 'sonnet-5-5', advisorModel: 'opus' }).some(l => l.includes('mid opus'))).toBe(true)
-  expect(text(80, { model: 'sonnet-5-5', advisorModel: 'opus' }).some(l => l.includes('⚠'))).toBe(false)
-  expect(text(80, { model: 'sonnet-5-5' }).some(l => l.includes('mid opus'))).toBe(false)
-  for (const w of [30, 40, 80]) expect(text(w, { model: 'sonnet-5-5', advisorModel: 'haiku' }).every(l => [...l].length <= w)).toBe(true)
+  expect(str(drawn[2]!)).toContain('waiting on you')
+  expect(str(drawn[3]!).trim()).toBe('○ idle')
+  expect(drawn[3]![0]!.find(s => s.t.includes('idle'))).toMatchObject({ c: 'subtle', d: true })
+  expect(str(pipeline({ kind: 'idle' }, 0, 30, 1))).toBe(str(pipeline({ kind: 'idle' }, 77, 30, 1)))
+  expect(str(pipeline({ kind: 'thinking' }, 0, 30, 1))).not.toBe(str(pipeline({ kind: 'thinking' }, 2, 30, 1)))
+  expect(pipeline({ kind: 'thinking' }, 0, 30, 0)).toEqual([])
+  expect(pipeline({ kind: 'thinking' }, 0, 23, 1)).toEqual([])
+  expect(str(pipeline(toolPhase('Bash', { command: 'make check 2>&1' }), 0, 40, 1)).trim()).toBe('✔ testing make check')
 })
 
 test('keepLimits: a kind missing from an update is kept until its reset passes', () => {
@@ -741,12 +777,12 @@ test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
   expect(cells).toHaveLength(5)
   expect(cells.every(s => s.t.length >= 1)).toBe(true)
   expect(text(l, 0)).toContain('↯25%')
-  // the legend glyph sits under the first cell of its own segment (shared left pad)
-  const barStart = text(l, 0).indexOf('▰')
-  expect(text(l, 1).indexOf('⌕')).toBe(barStart)
-  expect(text(l, 1).indexOf('↯')).toBe(barStart + cells.slice(0, -1).reduce((n, s) => n + s.t.length, 0))
+  // one legend row, glyph and word per kind in use, in its tone, centred
+  expect(text(l, 1).trim()).toBe('⌕find ≡read ✎edit ✔test ↯know')
+  expect(l[1]!.find(s => s.t.includes('✎edit'))).toMatchObject({ c: 'warning' })
+  expect(len(l[1]!)).toBeLessThanOrEqual(60)
   expect(text(l, 1)).not.toContain('⚠')
-  expect(text(knowStrip({ mix, stats: { entries: 1, bytes: 1, coverage: 1, stale: 2 } }, 0, 60, KNOW_ROWS), 1)).toContain('⚠2')
+  expect(text(knowStrip({ mix, stats: { entries: 1, bytes: 1, coverage: 1, stale: 2 } }, 0, 60, KNOW_ROWS), 1)).toContain('↯know ⚠2')
   expect(knowStrip({ mix, op: 'write', at: 1000 }, 1500, 60, KNOW_ROWS)[0]!.find(s => s.bg)!.bg).toBe('warning')
   const empty = knowStrip({}, 0, 40, KNOW_ROWS)
   expect(text(empty, 0).trim()).toBe('▱'.repeat(30))
@@ -774,4 +810,17 @@ test('knowOp: classifies knowledge tool and file reads', () => {
   for (const a of ['graph', 'find', 'why', 'specs']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('read')
   for (const a of ['retro', 'spec']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'zzz' })).toBeUndefined()
+})
+
+test('anchorTask: text re-anchors drift, a title alone only names, a title is at most 5 words', () => {
+  const s0 = { task: 'old', taskAt: 1, taskTerms: ['old'], recent: [['x']], turns: 7, title: 'Old name' }
+  const named = anchorTask(s0, undefined, ' Fix the deck layout now please ', 5)
+  expect(named.title).toBe('Fix the deck layout now')
+  expect([named.task, named.taskAt, named.taskTerms, named.recent, named.turns]).toEqual(['old', 1, ['old'], [['x']], 7])
+  const re = anchorTask(s0, 'redesign the deck pane', 'Redesign deck', 9)
+  expect([re.taskAt, re.turns, re.recent, re.title]).toEqual([9, 0, [], 'Redesign deck'])
+  expect(re.taskTerms).toEqual([...terms('redesign the deck pane')])
+  expect(anchorTask(s0, 'new text', undefined, 9).title).toBe(undefined)
+  expect(anchorTask(s0, '', '', 9)).toBe(s0)
+  expect(titleOf('x'.repeat(60))).toBe('x'.repeat(40))
 })
