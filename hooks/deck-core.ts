@@ -30,6 +30,8 @@ export type DeckData = {
   taskTerms?: string[]
   recent?: string[][]
   lean?: 'off' | 'lite' | 'full'
+  /** helm's calm level, as stored (it applies from the next session or /clear). */
+  calm?: 'off' | 'on'
   /** helm's workload mode, as stored (it applies from the next session or /clear). */
   workload?: 'off' | 'sometimes' | 'always'
   /** helm's testing level, as stored. */
@@ -386,12 +388,12 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const narrow = w < 40
   const spinner = d.running ? SPIN[frame % SPIN.length]! : undefined
 
-  // task: the goal (the live state is shown at the bottom), then model and effort on a line, the mode chips in a centred 2x2 grid below it, then the session's facts, a blank row before the facts
+  // task: the goal (the live state is shown at the bottom), then model and effort on a line, the mode chips in a centred two-column grid below it, then the session's facts, a blank row before the facts
   const mv = d.running
   const goal: Line = [d.task ? (d.running ? { t: '◎ ', c: 'claude', b: true } : { t: '✔ ', c: 'success' }) : { t: '· ', d: true },
     d.task ? { t: marquee(d.task, w - 2, frame, mv), b: true } : { t: 'your next prompt becomes the task', d: true }]
   const ph = d.phase ?? { kind: 'idle' as const }
-  // model and effort on a line; lean, workload, testing and advisor in a grid; a chip marks the stored choice
+  // model and effort on a line; lean, workload, testing, advisor and calm in a grid; a chip marks the stored choice
   const modelRow: Line = []
   if (d.model) modelRow.push({ t: ` ${d.model} `, bg: 'claude', b: true })
   if (d.effort) {
@@ -425,7 +427,8 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     }
     modes.push(chip)
   }
-  // centred 2x2 grid, filled row by row: lean | workload, testing | advisor; one column when the block is wider than w
+  if (d.calm) modes.push(choice('calm', ['off', 'on'], d.calm))
+  // centred two-column grid, filled row by row: lean | workload, testing | advisor, calm alone; one column when the block is wider than w
   const colW = (c: number, n: number) => Math.max(0, ...modes.filter((_, i) => i % n === c).map(len))
   const cols = modes.length > 1 && colW(0, 2) + 2 + colW(1, 2) <= w ? 2 : 1
   const col1 = colW(0, cols)

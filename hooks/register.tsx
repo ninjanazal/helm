@@ -1,6 +1,7 @@
 import { helmIsOn, deckCleared, deckData, deckMeasure, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
 import type { Register } from 'claude-code'
 import { leanText, readLevel, LEAN_ID } from './lean'
+import { calmText, readLevel as readCalm, CALM_ID } from './calm'
 import { WORKLOAD_ID, workloadSection } from './workload'
 import { ADVISOR_ID, advisorSection } from './advisor'
 import { PIPELINE_ID, pipelineSection } from './pipeline'
@@ -11,7 +12,7 @@ import { autoSkillText } from './autoskill'
 import { suggestSkills } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 
-const HELM_SECTIONS = new Set([LEAN_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
+const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -53,11 +54,12 @@ export const register: Register = (on, options) => {
     return r
   }).catch(($, e, next) => next(e))
 
-  // Lean mode, workload and testing: one session-scope section each appended to the system prompt. Falls through on any error.
+  // Lean mode, calm mode, workload and testing: one session-scope section each appended to the system prompt. Falls through on any error.
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
     if (!helmIsOn()) return r
     const lean = await Promise.resolve(readLevel($)).then(leanText).catch(() => '')
+    const calm = await Promise.resolve(readCalm($)).then(calmText).catch(() => '')
     const workload = await workloadSection($).catch(() => '')
     const testing = await testingSection($).catch(() => '')
     const advisor = await advisorSection($).catch(() => '')
@@ -66,6 +68,7 @@ export const register: Register = (on, options) => {
     const tables = await tablesSection($).catch(() => '')
     const sections = r.sections.filter(s => !HELM_SECTIONS.has(s.id))
     if (lean) sections.push({ id: LEAN_ID, text: lean, scope: 'session' as const })
+    if (calm) sections.push({ id: CALM_ID, text: calm, scope: 'session' as const })
     if (workload) sections.push({ id: WORKLOAD_ID, text: workload, scope: 'session' as const })
     if (testing) sections.push({ id: TESTING_ID, text: testing, scope: 'session' as const })
     if (advisor) sections.push({ id: ADVISOR_ID, text: advisor, scope: 'session' as const })

@@ -7,16 +7,17 @@ helm is a Claude Code plugin:
 - **Deck pane:** the session's health beside the chat, in tabs. Task: the goal, model and effort, the lean, workload and testing levels, time, turns, branch, the files changed with lines added and removed vs HEAD, and files edited and read. Focus: a drift gauge, the task's goal and what the turn is doing and, once it drifts, a warning that says why. Skills: the skill running now (`▸ name`), a suggested next skill with a short reason (`→ name · why`); every suggested non-helm skill is auto-invoked (marked ⚡), `helm:commit` stays a suggestion for you, and an auto note fires once per skill and reason; and the last three skills used with their age; hidden when empty. Usage: a context meter with a braille trail of recent turns, a 5h meter with its reset countdown, and under it a braille chart scaled to its own range once there is half an hour of movement, a weekly meter, cost, and tokens in and out. Agents: a row per sub agent with its own tokens and clock. Below, a live timeline. Colours follow your theme, light or dark. It animates only while a turn runs.
 - **`/helm:prompt`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved.
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. `/helm:lean off` turns it off. Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
+- **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. `/helm:calm off` turns it off.
 - **Testing:** `/helm:testing` sets how much testing the host writes and runs: `off` (none unless asked), `light` (default, only for risky logic) or `thorough` (test-first, edge cases, a regression test per bug, the full suite). Like lean, it applies from the next session, `/clear` or compaction, and a project can pin it in `.claude/helm/testing`.
 - **Workload:** `/helm:workload` sets how much work the host hands to cheaper sub agents: `off` never does, `sometimes` (default) hands a unit to a cheaper model or lower effort only where it is clearly cheaper and can be briefed exactly, and `always` hands every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper) while the host plans, reviews and verifies. In both non-off modes the plan lists model and effort per unit and you approve it before dispatch. The deck's chip shows the measured share, e.g. `25% delegated`. It applies from the next session, `/clear` or compaction, and pins in `.claude/helm/workload`.
 - **Advisor:** `/helm:advisor` sets how often the model consults the built-in advisor, with planning as the main trigger: `low` (also on the drafted plan), `mid` (default, plus plan changes and before done) or `high` (plus before planning starts and on every revision). Guidance only. It applies the same way and pins in `.claude/helm/advisor`. The task bar also shows the advisor's model (Claude Code's `advisorModel` setting) and warns when it is weaker than the session model.
 - **Dependencies:** superpowers and mattpocock-skills (workflow skills) install with helm as plugin dependencies; helm's prompt and commit skills route to them and work without them.
-- **Pipeline:** a system-prompt section routes each stage to a skill: design to `mattpocock-skills:grilling`, plan to `superpowers:writing-plans` (or, with a tracker, the model invokes `mattpocock-skills:to-spec` then `to-tickets` itself), build to `superpowers:subagent-driven-development` with `mattpocock-skills:tdd`, bugs to `mattpocock-skills:diagnosing-bugs`, review to `mattpocock-skills:code-review`, ship to `helm:commit` then `mattpocock-skills:pr`. Only `/helm:*` skills are yours to run; the model invokes every other skill itself. `i-have-adhd` is installed by `make setup` and removed by `make remove`.
+- **Pipeline:** a system-prompt section routes each stage to a skill: design to `mattpocock-skills:grilling`, plan to `superpowers:writing-plans` (or, with a tracker, the model invokes `mattpocock-skills:to-spec` then `to-tickets` itself), build to `superpowers:subagent-driven-development` with `mattpocock-skills:tdd`, bugs to `mattpocock-skills:diagnosing-bugs`, review to `mattpocock-skills:code-review`, ship to `helm:commit` then `mattpocock-skills:pr`. Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
 
 ## 📦 Install
 
 ```
-make setup     # asks: this project or every project, and which pieces (helm, superpowers, Matt Pocock skills, i-have-adhd)
+make setup     # asks: this project or every project, and which pieces (helm, superpowers, Matt Pocock skills)
 make remove    # asks the same, confirms, then uninstalls
 make status    # what is installed, and where
 ```
@@ -38,6 +39,8 @@ rm -f ~/.local/bin/atlas                 # user-scope launcher
 rm -rf ~/.local/share/helm/atlas         # user-scope venv
 rm -rf .claude/helm/tasks .claude/helm/team.json
 ```
+
+An old `i-have-adhd` install (its hook needs `node`): `make remove` still removes it, or run `claude plugin uninstall i-have-adhd@i-have-adhd`.
 
 ## 🗺️ Knowledge
 
@@ -69,6 +72,7 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 | `/helm:switch [on \| off]` | Turn helm on or off for this project (deck pane and lean mode) |
 | `/helm:prompt <request>` | The one to work with: give it a task, it builds a complete prompt, and once you approve, "go" runs the pipeline (brainstorming, plans, split to cheaper sub agents) |
 | `/helm:lean [on \| off \| lite \| full]` | Lean mode, on by default: fewer output tokens (answer first, no recap, smallest complete change) without dropping checks. Pin per project with `.claude/helm/lean` |
+| `/helm:calm [on \| off]` | Calm mode, on by default: the model leads with the next action, numbers steps, parks tangents in one line and names finished steps. `off` (or "stop calm") turns it off; applies from the next session, `/clear` or compaction. Pin per project with `.claude/helm/calm` |
 | `/helm:testing [off \| light \| thorough]` | How much testing the host writes and runs: `off` none unless asked, `light` (default) only for risky logic, `thorough` test-first with edge cases, regression tests and the full suite. Pin per project with `.claude/helm/testing` |
 | `/helm:workload [off \| sometimes \| always]` | Hand work to cheaper sub agents: `off` never; `sometimes` (default) only where a cheaper model or lower effort is clearly cheaper and exactly briefable; `always` every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper), host plans and verifies. Non-off modes list model and effort per unit for your approval. The deck chip shows the measured share, e.g. `25% delegated`. Pin per project with `.claude/helm/workload` |
 | `/helm:advisor [low \| mid \| high]` | How often the model consults the built-in advisor while planning: `low`, `mid` (default), `high`. Pin per project with `.claude/helm/advisor` |

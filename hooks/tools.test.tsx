@@ -21,7 +21,7 @@ test('tools: a non-helm tool name is not handled', async () => {
 })
 
 test('status: lean, workload, testing and advisor each return a text result', async () => {
-  for (const tool of ['mcp__helm__lean', 'mcp__helm__workload', 'mcp__helm__testing', 'mcp__helm__advisor']) {
+  for (const tool of ['mcp__helm__lean', 'mcp__helm__calm', 'mcp__helm__workload', 'mcp__helm__testing', 'mcp__helm__advisor']) {
     const r = await handleHelmTool(fake(), tool, { action: 'status' }) as { result?: string }
     expect(typeof r.result).toBe('string')
     expect(r.result!.length).toBeGreaterThan(0)
@@ -44,6 +44,15 @@ test('lean: off stores off and status reports it', async () => {
   expect(await store.get('lean')).toBe('off')
   const s = await handleHelmTool(fake(store), 'mcp__helm__lean', { action: 'status' }) as { result?: string }
   expect(s.result).toContain('Lean is off.')
+})
+
+test('calm: off stores off and status reports it', async () => {
+  const store = memStore()
+  const r = await handleHelmTool(fake(store), 'mcp__helm__calm', { action: 'off' }) as { result?: string }
+  expect(r.result).toContain('Calm off.')
+  expect(await store.get('calm')).toBe('off')
+  const s = await handleHelmTool(fake(store), 'mcp__helm__calm', { action: 'status' }) as { result?: string }
+  expect(s.result).toContain('Calm is off.')
 })
 
 test('testing: an invalid value leaves the stored level unchanged', async () => {

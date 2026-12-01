@@ -2,7 +2,7 @@
 # helm setup script: the make targets call this. Asks where and what when a person is there to answer.
 #   sh scripts/helm.sh help|setup|remove|status|check|bench
 #   non-interactive (used by the old make names): install|uninstall <piece>, update, enable, disable, test, validate
-# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm superpowers mattpocock adhd"  HELM_YES=1
+# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm superpowers mattpocock"  HELM_YES=1
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PLUGIN=helm MARKETPLACE=helm GITHUB=ninjanazal/helm
@@ -10,7 +10,8 @@ ID=$PLUGIN@$MARKETPLACE
 SP=superpowers@claude-plugins-official
 MP=mattpocock-skills@claude-plugins-official
 AD=i-have-adhd@i-have-adhd AD_MKT=ayghri/i-have-adhd
-ALL="helm superpowers mattpocock adhd"
+ALL="helm superpowers mattpocock"
+LEGACY=adhd # installed by older helm; remove still cleans it up
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
   B=$(printf '\033[1m') D=$(printf '\033[2m') R=$(printf '\033[0m') G=$(printf '\033[32m')
@@ -104,11 +105,6 @@ install_plugin() { need_claude; if at_scope "$1"; then done_ "$2 already install
 uninstall_plugin() { has_claude && claude plugin uninstall "$1" --scope "$SCOPE" >/dev/null 2>&1 && done_ "$2 removed ($SCOPE)" || miss "$2 not installed at $SCOPE scope"; }
 install_superpowers() { install_plugin "$SP" superpowers; }
 install_mattpocock() { install_plugin "$MP" 'Matt Pocock skills'; }
-install_adhd() {
-  need_claude
-  if at_scope "$AD"; then install_plugin "$AD" i-have-adhd
-  else claude plugin marketplace add "$AD_MKT" >/dev/null 2>&1; install_plugin "$AD" i-have-adhd; fi
-}
 
 # installed_anywhere <id>: 0 when any scope or project has the plugin. A failed listing counts as installed.
 installed_anywhere() {
@@ -158,6 +154,7 @@ cmd_setup() {
   ask_scope; ask_action
   [ "$ACTION" = remove ] && { do_remove; return; }
   PIECES=${PIECES:-$ALL}
+  for p in $PIECES; do case " $ALL " in *" $p "*) ;; *) die "usage: make help  (unknown piece: $p)";; esac; done
   for p in $PIECES; do
     step "$(piece_label $p) · $(scope_word $SCOPE)"
     case $p in helm) helm_action;; *) "install_$p";; esac || failed="$failed $p"
@@ -168,7 +165,7 @@ cmd_setup() {
 
 # do_remove: confirm (unless HELM_YES), then uninstall PIECES (default: all helm manages).
 do_remove() {
-  PIECES=${PIECES:-$ALL}
+  PIECES=${PIECES:-$ALL $LEGACY}
   if [ -z "$HELM_YES" ]; then
     printf '\nRemove%s from %s? [y/N] ' "$(for p in $PIECES; do printf ' %s' "$(piece_label $p)"; done)" "$(scope_word $SCOPE)"
     read -r a || a=
@@ -225,7 +222,7 @@ cmd_help() {
   [ -t 1 ] && [ -z "$NO_COLOR" ] && [ -n "$TERM" ] && printf '\033[H\033[2J'
   version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
   printf '\n  %s⎈ %shelm%s %sv%s · Claude Code plugin%s\n\n' "$M" "$B" "$R" "$D" "$version" "$R"
-  printf '    %smake setup%s    install / update or remove helm, superpowers, Matt Pocock skills and i-have-adhd %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
+  printf '    %smake setup%s    install / update or remove helm, superpowers, Matt Pocock skills %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake remove%s   uninstall pieces %s(asks where and what, then confirms)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake status%s   what is installed, and where\n' "$C" "$R"
   printf '    %smake check%s    validate the plugin and run the tests\n' "$C" "$R"
@@ -239,7 +236,7 @@ use_project
 case $verb in
   help|setup|remove|status|check|bench|update|enable|disable|test|validate) "cmd_$verb" ;;
   install|uninstall)
-    case $1 in helm|superpowers|mattpocock|adhd) ;; *) die "usage: make help  (unknown piece: $1)";; esac
+    case $1 in helm|superpowers|mattpocock) ;; adhd) [ "$verb" = uninstall ] || die "usage: make help  (unknown piece: $1)";; *) die "usage: make help  (unknown piece: $1)";; esac
     SCOPE=${SCOPE:-local}; "${verb}_$1" ;;
   *) die "unknown: $verb · usage: make help" ;;
 esac

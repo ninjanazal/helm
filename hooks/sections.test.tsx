@@ -3,6 +3,7 @@ import { leanText } from './lean'
 import { workloadText } from './workload'
 import { testingText } from './testing'
 import { advisorText } from './advisor'
+import { calmText } from './calm'
 
 // Bytes of the four injected sections at their largest level, measured before the shortening (772 + 1623 + 305 + 767).
 const BASELINE = 3467
@@ -20,4 +21,8 @@ test('sections: the largest level of each fits the budget and is at most 85% of 
   const total = s.lean + s.workload + s.testing + s.advisor
   expect(total).toBeLessThanOrEqual(BUDGET)
   expect(total).toBeLessThanOrEqual(0.85 * BASELINE)
+})
+
+test('sections: calm fits its own 700-byte cap', () => {
+  expect(bytes(calmText('on'))).toBeLessThanOrEqual(700)
 })
