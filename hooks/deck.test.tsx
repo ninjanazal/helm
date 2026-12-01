@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
 import type { DeckData, FiveSample } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -80,7 +80,7 @@ test('deck: every section, fits the width, animates only while running', () => {
 test('task: goal, now, model / effort / lean chips, then the facts wrapped without cutting an item', () => {
   const [top, ...rest] = deck(data(), 30, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join(''))
   expect(top).toContain('Add GDScript')
-  expect(rest.join('|')).toBe('     opus-5-5  ▰▰▱▱ medium||1h 00m · 12 turns · ⎇ main|3 files +40 −7|✎ 1 edited 2 read')
+  expect(rest.join('|')).toBe('     opus-5-5  ▰▰▱▱ medium||  1h 00m · 12 turns · ⎇ main|        3 files +40 −7|      ✎ 1 edited 2 read')
   // the live state is not repeated in the task section
   const busy = deck(data({ running: true, phase: { kind: 'tool', verb: 'editing', target: 'hooks/deck.tsx' } }), 40, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join(''))
   expect(busy.join('|')).not.toMatch(/editing|idle|writing/)
@@ -730,22 +730,39 @@ test('skills section: auto suggestions render ⚡, manual ones →', () => {
   expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:pr · auto · committed'))).toBe(true)
 })
 
-test('knowStrip: one row, lit cell for 2000 ms, label, empty without stats or rows', () => {
-  const stats = { entries: 12, bytes: 3174, coverage: 50, stale: 0, tables: 3 }
-  const text = (l: ReturnType<typeof knowStrip>) => l[0]!.map(s => s.t).join('')
-  const bg = (l: ReturnType<typeof knowStrip>) => l[0]!.find(s => s.t === ' ≡ know ')!.bg
-  expect(KNOW_ROWS).toBe(1)
-  expect(knowStrip({ stats, op: 'read', at: 1000 }, 2500, 40, KNOW_ROWS)).toHaveLength(1)
-  expect(bg(knowStrip({ stats, op: 'read', at: 1000 }, 2500, 40, KNOW_ROWS))).toBe('suggestion')
-  expect(bg(knowStrip({ stats, op: 'write', at: 1000 }, 2500, 40, KNOW_ROWS))).toBe('warning')
-  const idle = knowStrip({ stats, op: 'read', at: 1000 }, 3000, 40, KNOW_ROWS)
-  expect(bg(idle)).toBe('subtle')
-  expect(text(idle).trim()).toBe('≡ know  12 topics · 3 tables · 50%')
-  expect(text(knowStrip({ stats: { ...stats, stale: 2 } }, 0, 60, KNOW_ROWS)).trim()).toBe('≡ know  12 topics · 3 tables · 50% · 2 stale')
-  expect(text(knowStrip({ stats: { ...stats, tables: 0 } }, 0, 60, KNOW_ROWS))).not.toContain('tables')
-  expect(text(knowStrip({ stats: { ...stats, entries: 0, tables: 0 } }, 0, 60, KNOW_ROWS)).trim()).toBe('≡ know  empty')
-  expect(knowStrip({}, 0, 40, KNOW_ROWS)).toEqual([])
-  expect(knowStrip({ stats }, 0, 40, KNOW_ROWS - 1)).toEqual([])
+test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
+  const text = (l: ReturnType<typeof knowStrip>, i: number) => l[i]!.map(s => s.t).join('')
+  expect(KNOW_ROWS).toBe(2)
+  const mix = { find: 1, read: 50, edit: 3, run: 0, test: 7, know: 20 }
+  const l = knowStrip({ mix }, 0, 60, KNOW_ROWS)
+  expect(l).toHaveLength(2)
+  const cells = l[0]!.filter(s => s.t.startsWith('▰'))
+  expect(cells.reduce((n, s) => n + s.t.length, 0)).toBe(30)
+  expect(cells).toHaveLength(5)
+  expect(cells.every(s => s.t.length >= 1)).toBe(true)
+  expect(text(l, 0)).toContain('↯25%')
+  // the legend glyph sits under the first cell of its own segment (shared left pad)
+  const barStart = text(l, 0).indexOf('▰')
+  expect(text(l, 1).indexOf('⌕')).toBe(barStart)
+  expect(text(l, 1).indexOf('↯')).toBe(barStart + cells.slice(0, -1).reduce((n, s) => n + s.t.length, 0))
+  expect(text(l, 1)).not.toContain('⚠')
+  expect(text(knowStrip({ mix, stats: { entries: 1, bytes: 1, coverage: 1, stale: 2 } }, 0, 60, KNOW_ROWS), 1)).toContain('⚠2')
+  expect(knowStrip({ mix, op: 'write', at: 1000 }, 1500, 60, KNOW_ROWS)[0]!.find(s => s.bg)!.bg).toBe('warning')
+  const empty = knowStrip({}, 0, 40, KNOW_ROWS)
+  expect(text(empty, 0).trim()).toBe('▱'.repeat(30))
+  expect(text(empty, 1)).toContain('≡ know')
+  expect(knowStrip({ mix }, 0, 23, KNOW_ROWS)).toEqual([])
+  expect(knowStrip({ mix }, 0, 40, KNOW_ROWS - 1)).toEqual([])
+})
+
+test('kindOf: one kind per call, knowledge is not read', () => {
+  expect(kindOf('Read', { file_path: '/r/.claude/helm/knowledge/x.md' })).toBe('know')
+  expect(kindOf('Read', { file_path: 'a.ts' })).toBe('read')
+  expect(kindOf('Grep', {})).toBe('find')
+  expect(kindOf('Bash', { command: 'make test' })).toBe('test')
+  expect(kindOf('Bash', { command: 'ls' })).toBe('run')
+  expect(kindOf('mcp__helm__knowledge', { action: 'graph' })).toBe('know')
+  expect(kindOf('Agent', {})).toBeUndefined()
 })
 
 test('knowOp: classifies knowledge tool and file reads', () => {
@@ -754,4 +771,7 @@ test('knowOp: classifies knowledge tool and file reads', () => {
   expect(knowOp('Read', { file_path: '/r/.claude/helm/knowledge/index.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/GLOSSARY.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
+  for (const a of ['graph', 'find', 'why', 'specs']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('read')
+  for (const a of ['retro', 'spec']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('write')
+  expect(knowOp('mcp__helm__knowledge', { action: 'zzz' })).toBeUndefined()
 })

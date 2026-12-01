@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
-import { COMMIT_RE, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, drift, isDeckOn, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, drift, isDeckOn, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, topicShift, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -20,7 +20,7 @@ import type { KnowStats } from './knowledge'
  */
 
 const PANE = 'helm-deck'
-const blank = (): DeckState => ({ turns: 0, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [] })
+const blank = (): DeckState => ({ turns: 0, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], mix: { ...ZERO_MIX } })
 const state_ = atom({ plugin: 'helm', key: 'deck' } as const, blank(), { shape: 'deck-1' })
 const frame = atom({ plugin: 'helm', key: 'deckFrame' } as const, 0)
 
@@ -159,7 +159,7 @@ export const registerDeck: Register = on => {
     const lines = layout(deck(v, w - 1, f, now), w, f, running)
     // the live list and the pipeline only in a docked pane's free rows: inline, the frame fits the tree, so no row is free
     const free = e.props.placement === 'dock' ? (e.props.scroll?.bodyRows ?? 0) - lines.length : 0
-    const strip = free >= PIPE_ROWS + KNOW_ROWS ? knowStrip(know, now, w - 1, KNOW_ROWS) : []
+    const strip = free >= PIPE_ROWS + KNOW_ROWS ? knowStrip({ ...know, mix: s.mix }, now, w - 1, KNOW_ROWS) : []
     const pipe = pipeline(p, f, w - 1, free - strip.length, s.cur && !s.curDone ? totalTok(s) - s.cur.tok0 : 0)
     const list = live(v, w, free - strip.length - pipe.length, f, now)
     lines.push(...list)
@@ -335,6 +335,8 @@ export async function deckTool($: EngineInterface, e: { tool: string; agentId?: 
     }
     const fp = String(input.file_path ?? input.notebook_path ?? '')
     const op = knowOp(tool, input)
+    const kind = kindOf(tool, input)
+    if (kind && !err) await set($, s => ({ ...s, mix: { ...(s.mix ?? ZERO_MIX), [kind]: (s.mix?.[kind] ?? 0) + 1 } }))
     if (op && !err) {
       know = { ...know, op, at: now }
       await refreshKnow($)

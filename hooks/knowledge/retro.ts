@@ -71,3 +71,9 @@ export function sessionsWithoutRetro(transcriptIds: string[], sessionFiles: stri
   const have = new Set(sessionFiles.map(f => f.replace(/\.md$/, '')))
   return transcriptIds.filter(i => !have.has(i)).slice(0, limit)
 }
+
+/** Graphic receipt for a saved retro: counts with 6-cell bars. */
+export function formatReceipt(r: Retro, files: number): string {
+  const row = (icon: string, label: string, n: number) => `${icon} ${label.padEnd(11)}${String(n).padStart(2)} ${'▰'.repeat(Math.min(6, n))}${'▱'.repeat(6 - Math.min(6, n))}`
+  return [`── session ${r.date} ──`, row('◆', 'decisions', r.decisions.length), row('✕', 'dead ends', r.deadEnds.length), row('?', 'open', r.open.length), row('✎', 'files', files)].join('\n')
+}

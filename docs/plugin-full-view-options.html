@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>helm: full plugin view, 6 options</title>
+<style>
+  :root { --bg:#e4e4e8; --pane:#f4f4f4; --line:#d6d6da; --text:#2a2a2e; --dim:#77777f;
+    --claude:#c8623f; --success:#2e7d3e; --warning:#9a7221; --error:#c0392b; --suggestion:#5462d6; --subtle:#b4b4ba; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; padding:24px 24px 0; }
+  header { max-width:1500px; margin:0 auto 18px; display:flex; flex-wrap:wrap; gap:12px 24px; align-items:end; justify-content:space-between; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  header p { margin:0; color:var(--dim); max-width:720px; }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px; }
+  button { background:#fff; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--claude); color:var(--claude); }
+  main { max-width:1500px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 840px), 1fr)); gap:18px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px 14px; cursor:pointer; }
+  .card.chosen { border-color:var(--claude); box-shadow:0 0 0 2px var(--claude) inset; }
+  .card h2 { font-size:16px; margin:0 0 2px; } .card h2 .n { color:var(--claude); margin-right:6px; }
+  .card .note { margin:0 0 8px; color:var(--dim); font-size:13px; }
+  .badges { margin:0 0 10px; }
+  .badge { display:inline-block; font-size:12px; border:1px solid; border-radius:999px; padding:1px 8px; margin:0 6px 4px 0; }
+  .badge.keep { color:var(--suggestion); } .badge.ok { color:var(--success); } .badge.need { color:var(--warning); } .badge.trade { color:var(--dim); border-style:dashed; }
+  .panes { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+  .p h4 { margin:0 0 4px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); font-weight:600; }
+  pre { margin:0; background:var(--pane); padding:10px 12px; overflow:hidden; font:12px/1.32 "JetBrains Mono","DejaVu Sans Mono",monospace; color:var(--text); box-shadow:0 1px 3px #0001; }
+  pre.deck { border-left:2px solid #6b78f0; }
+  pre.md { min-width:34ch; }
+  .c-claude{color:var(--claude)} .c-success{color:var(--success)} .c-warning{color:var(--warning)} .c-error{color:var(--error)}
+  .c-suggestion{color:var(--suggestion)} .c-subtle{color:var(--subtle)} .c-dim{color:var(--dim)} .c-text{color:var(--text)}
+  .b { font-weight:700; } .inv { color:#fff !important; }
+  .inv.c-claude{background:var(--claude)} .inv.c-suggestion{background:var(--suggestion)} .inv.c-warning{background:var(--warning)}
+  .inv.c-subtle{background:var(--subtle)} .inv.c-success{background:var(--success)} .inv.c-dim{background:var(--dim)} .inv.c-error{background:var(--error)}
+  footer { max-width:none; margin:20px -24px 0; padding:10px 24px; color:var(--dim); position:sticky; bottom:0; background:var(--bg); border-top:1px solid var(--line); z-index:5; }
+  footer b { color:var(--claude); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>helm: full plugin view, 6 options</h1>
+    <p>Each card is the whole plugin: deck pane, /helm:retro reply, /helm:specs reply, with your three picks built in. Sample data only, not live. Click a card to pick it (click again to clear).</p>
+  </div>
+  <div class="ctl" id="ctl" role="group" aria-label="State">
+    <button data-s="thinking" aria-pressed="true">Thinking</button>
+    <button data-s="tool" aria-pressed="false">Tool</button>
+    <button data-s="waiting" aria-pressed="false">Waiting</button>
+    <button data-s="idle" aria-pressed="false">Idle</button>
+  </div>
+</header>
+<main id="grid"></main>
+<footer>Your pick: <b id="pick">none</b></footer>
+<script>
+const W = 42, H = 34
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const L = s => [...s].length
+const fit = (s, n) => L(s) > n ? [...s].slice(0, n - 1).join('') + '…' : s + ' '.repeat(n - L(s))
+const N = segs => segs.reduce((a, s) => a + L(s[0]), 0)
+const ctr = (segs, w = W) => [[' '.repeat(Math.max(0, (w - N(segs)) >> 1)), ''], ...segs]
+const pad = (rows, n) => [...rows, ...Array(Math.max(0, n - rows.length)).fill([])]
+const LVL = p => p >= 85 ? 'c-error' : p >= 60 ? 'c-warning' : 'c-success'
+const COL = { thinking: 'c-claude', tool: 'c-suggestion', waiting: 'c-warning', idle: 'c-subtle' }
+const wrap = (s, n) => { const o = []; let c = ''
+  for (const w of s.split(' ')) { if (L(c) + L(w) + 1 > n && c) { o.push(c); c = w } else c = c ? c + ' ' + w : w }
+  return [...o, c] }
+const GOAL = 'Draw a 3-row you → model → tools pipeline in the deck pane'
+const D = { ctx: 11, five: 70, fiveReset: '36m', week: 21, drift: 6, cost: '$2.12', tok: '148k' }
+const FEED = [['✎', 'c-success', 'edited hooks/deck-core.ts', '12s'], ['›', 'c-suggestion', 'make check · 30 pass', '40s'],
+  ['≡', 'c-suggestion', 'read hooks/deck.tsx lines 95-125', '1m'], ['⌕', 'c-suggestion', 'grep "backgroundColor" in d.ts', '2m'],
+  ['↯', 'c-suggestion', 'knowledge: why interface-taste', '3m'], ['✎', 'c-success', 'edited hooks/deck.test.tsx', '3m'],
+  ['·', 'c-warning', 'context compacted (auto)', '6m'], ['≡', 'c-suggestion', 'read docs/deck-pane-options.html', '8m'],
+  ['✔', 'c-success', 'make check passed', '9m'], ['↯', 'c-suggestion', 'knowledge: find pipeline', '10m'],
+  ['⌕', 'c-suggestion', 'glob hooks/*.ts', '11m'], ['≡', 'c-suggestion', 'read hooks/deck-core.ts', '12m'],
+  ['✎', 'c-success', 'edited skills/retro/SKILL.md', '14m'], ['›', 'c-suggestion', 'git status', '15m']]
+const AGENT = ['⌁', 'c-claude', 'Explore · audit the render path', 'now']
+// tool-mix: glyph, name, calls, colour, shade (sample counts; know = the ↯ topic kind)
+const KINDS = [['⌕', 'find', 3, 'c-dim', '░'], ['≡', 'read', 5, 'c-subtle', '▒'], ['✎', 'edit', 4, 'c-warning', '▓'],
+  ['›', 'run', 3, 'c-claude', '▓'], ['✔', 'test', 2, 'c-success', '▒'], ['↯', 'know', 7, 'c-suggestion', '█']]
+const TOTAL = KINDS.reduce((a, k) => a + k[2], 0), SHARE = Math.round(100 * 7 / TOTAL)
+const widths = m => KINDS.map(k => Math.max(2, Math.round(k[2] * m)))
+const kcol = (i, mono) => mono ? (i === 5 ? 'c-claude' : 'c-dim') : KINDS[i][3]
+const mixBar = (ws, mono) => KINDS.map((k, i) => [(mono ? k[4] : '█').repeat(ws[i]), kcol(i, mono)])
+const mixLegend = (ws, mono) => KINDS.map((k, i) => i === 5 ? [fit(k[0] + SHARE + '%', ws[i]), 'inv ' + kcol(i, mono) + ' b'] : [fit(k[0], ws[i]), kcol(i, mono)])
+const mixCounts = (ws, mono) => KINDS.map((k, i) => [fit(String(k[2]), ws[i]), (i === 5 ? 'b ' : '') + kcol(i, mono)])
+const spinG = st => st === 'idle' ? '○' : '⠹'
+const doing = st => st === 'thinking' ? [[spinG(st) + ' ', 'c-claude'], ['thinking', 'c-claude b'], [' · 3.2k this turn', 'c-dim']]
+  : st === 'tool' ? [['› ', 'c-suggestion b'], ['running ', 'c-suggestion b'], ['make check', 'c-text']]
+  : st === 'waiting' ? [['? ', 'c-warning b'], ['waiting on you', 'c-warning b'], [' · permission', 'c-dim']]
+  : [['○ ', 'c-subtle'], ['idle', 'c-subtle'], [' · your next prompt', 'c-dim']]
+const meter = (label, p, n = 14, x = '') => { const k = Math.round(p / 100 * n)
+  return [[fit(label, 8), 'c-dim'], ['▰'.repeat(k), LVL(p)], ['▱'.repeat(n - k), 'c-subtle'], [(' ' + p + '%').padStart(5), LVL(p) + ' b'], [' ' + x, 'c-dim']] }
+const tiny = (p, c) => { const k = Math.max(p > 0 ? 1 : 0, Math.round(p / 25)); return [['▰'.repeat(k), c], ['▱'.repeat(4 - k), 'c-subtle']] }
+const rule = (t, c) => [[t + ' ', c + ' b'], ['─'.repeat(W - L(t) - 1), 'c-subtle']]
+const goalRows = (st, w, n = 2) => wrap(GOAL, w - 2).slice(0, n).map((l, i) => [[i ? '  ' : st === 'idle' ? '✔ ' : '◎ ', i ? '' : st === 'idle' ? 'c-success' : 'c-claude b'], [l, 'b']])
+const chipRow = () => [[' opus-5-5 ', 'inv c-claude b'], [' ', ''], ['▰▰', 'c-suggestion'], ['▱▱', 'c-subtle'], [' medium', 'c-suggestion b']]
+// 3-cell pipeline: you / model / tools, the active third filled in the phase colour
+const pipe = (st, n, w = W, names = ['you', 'model', st === 'tool' ? '› run' : 'tools']) => {
+  const at = st === 'waiting' ? 0 : st === 'thinking' ? 1 : st === 'tool' ? 2 : -1
+  const cell = (s, i) => { const l = (n - L(s)) >> 1, t = ' '.repeat(l) + s + ' '.repeat(n - L(s) - l)
+    return i === at ? [t, 'inv ' + COL[st] + ' b'] : ['▱'.repeat(n), 'c-subtle'] }
+  return ctr([cell(names[0], 0), [' ', ''], cell(names[1], 1), [' ', ''], cell(names[2], 2)], w) }
+const live = (st, n, w = W) => (st === 'idle' ? [] : [AGENT]).concat(FEED).slice(0, n).map(([g, c, x, a], i) =>
+  [[a.padStart(4), a === 'now' ? 'c-claude' : 'c-subtle'], [' │ ', 'c-subtle'], [g + ' ', c], [fit(x, w - 9), i ? 'c-dim' : 'c-text']])
+const glance = (lab, p, n = 5) => { const k = Math.max(1, Math.round(p / 100 * n)); return [[lab + ' ', 'c-dim'], ['▰'.repeat(k), LVL(p)], ['▱'.repeat(n - k), 'c-subtle'], [' ' + p + '%', LVL(p) + ' b']] }
+const sep = [[' · ', 'c-subtle']]
+const joinSegs = parts => parts.flatMap((p, i) => i ? [...sep, ...p] : p)
+
+// ── option 1: Calm column ──
+const o1 = st => [
+  rule('▣ TASK', 'c-claude'), ...goalRows(st, W), chipRow(),
+  [['lean ', 'c-dim'], ['▰▰', 'c-success'], ['▱', 'c-subtle'], [' full', 'c-success b'], ['   testing ', 'c-dim'], ['▰', 'c-success'], ['▱▱', 'c-subtle'], [' light', 'c-success b']],
+  [['3m · 1 turn · ⎇ main ', 'c-dim'], ['±5', 'c-warning'], [' · ✎ 2 edited', 'c-dim']], [],
+  rule('◇ FOCUS', 'c-success'), [['on task ', 'c-success b'], ['▰', 'c-success'], ['▱'.repeat(15), 'c-subtle'], [' drift ' + D.drift + '%', 'c-dim']], [],
+  rule('◷ USAGE', 'c-suggestion'), meter('context', D.ctx), meter('5h', D.five, 14, '↻' + D.fiveReset), meter('week', D.week, 14, '↻6d'), [[D.cost + ' · ' + D.tok + ' tok', 'c-dim']], [],
+  pipe(st, 11), [], ctr(doing(st)), [],
+  mixBar(widths(1)).concat([[' ' + SHARE + '%', 'c-suggestion b']]), [...mixLegend(widths(1))], [],
+  rule('● live', st === 'idle' ? 'c-subtle' : 'c-claude'), ...live(st, 7)]
+
+// ── option 2: Dashboard ──
+const o2 = st => { const ws = widths(1.6)
+  return [[[' ▣ ', 'inv c-claude b'], [' ' + fit(GOAL, W - 5), 'b']], ctr(doing(st)), [],
+  joinSegs([glance('ctx', D.ctx), glance('5h', D.five), [['◐ ' + D.drift + '%', 'c-success b']]]), [],
+  rule('↯ TOOL MIX', 'c-suggestion'), mixCounts(ws), mixBar(ws), mixBar(ws), mixLegend(ws),
+  [[SHARE + '% of ' + TOTAL + ' calls from knowledge', 'c-suggestion']], [],
+  pipe(st, 11), [],
+  rule('● live', st === 'idle' ? 'c-subtle' : 'c-claude'), ...live(st, 9), [],
+  [['week ' + D.week + '% · ' + D.cost + ' · ' + D.tok + ' tok', 'c-dim']]] }
+
+// ── option 3: Timeline ──
+const o3 = st => { const ws = widths(1.6), at = st === 'waiting' ? 0 : st === 'thinking' ? 1 : st === 'tool' ? 2 : -1
+  const cell = (s, i) => [' ' + s + ' ', i === at ? 'inv ' + COL[st] + ' b' : 'c-dim']
+  const items = (st === 'idle' ? [] : [AGENT]).concat(FEED).slice(0, 15)
+  return [[['◎ ', st === 'idle' ? 'c-success' : 'c-claude b'], [fit(GOAL, W - 2), 'b']],
+    ctr([cell('you', 0), ['──', 'c-subtle'], cell('model', 1), ['──', 'c-subtle'], cell('tools', 2)]), ctr(doing(st)),
+    KINDS.map((k, i) => ['━'.repeat(ws[i]), kcol(i)]), mixLegend(ws), [],
+    [['now ', 'c-claude b'], ['┐', 'c-subtle']],
+    ...items.map(([g, c, x, a], i) => [[a.padStart(4), a === 'now' ? 'c-claude' : 'c-subtle'], [' ' + (i === items.length - 1 ? '└' : i === 0 ? '┌' : '├') + '─ ', 'c-subtle'], [g + ' ', c], [fit(x, W - 10), i ? 'c-dim' : 'c-text']]),
+    ...pad([], 0)].concat(Array(Math.max(0, H - 8 - items.length - 2)).fill([]), [[['◷ ', 'c-suggestion'], ['ctx ' + D.ctx + '% · 5h ' + D.five + '% ↻' + D.fiveReset + ' · ' + D.cost, 'c-dim']], [['⌄ more', 'c-subtle']]]) }
+
+// ── option 4: Cockpit: icon-only gutter, content to its right ──
+const o4 = st => { const ws = widths(1.3), cw = W - 9, at = st === 'waiting' ? 0 : st === 'thinking' ? 1 : st === 'tool' ? 2 : -1
+  const g = (ic, ic_c, p, c) => [[ic + ' ', ic_c], ...tiny(p, c)]
+  const G = { 1: g('◔', 'c-dim', D.ctx, LVL(D.ctx)), 3: g('◷', 'c-dim', D.five, LVL(D.five)), 5: g('◐', 'c-dim', D.drift * 4, 'c-success'),
+    7: g('↯', 'c-suggestion', SHARE, 'c-suggestion'), 9: g(st === 'idle' ? '○' : '⌁', 'c-claude', st === 'idle' ? 0 : 25, 'c-claude') }
+  const cellN = 9, cell = (s, i) => { const l = (cellN - 1) >> 1; return i === at ? [' '.repeat(l) + s + ' '.repeat(cellN - l - 1), 'inv ' + COL[st] + ' b'] : ['▱'.repeat(cellN), 'c-subtle'] }
+  const lv = (st === 'idle' ? [] : [AGENT]).concat(FEED).slice(0, 18).map(([gl, c, x], i) => [[gl + ' ', c], [fit(x, cw - 2), i ? 'c-dim' : 'c-text']])
+  const nowC = st === 'tool' ? [['› ', 'c-suggestion b'], ['make check', 'c-text']] : st === 'thinking' ? [['⠹ ', 'c-claude'], ['···', 'c-claude b']] : st === 'waiting' ? [['? ', 'c-warning b'], ['···', 'c-warning']] : [['○', 'c-subtle']]
+  const C = [[['▣ ', 'c-claude b'], [fit(wrap(GOAL, cw - 2)[0], cw - 2), 'b']], [['  ' + fit(wrap(GOAL, cw - 2)[1] || '', cw - 2), 'b']], [[' opus-5-5 ', 'inv c-claude b'], [' ', ''], ['▰▰▱▱', 'c-suggestion']], [],
+    [cell('●', 0), [' ', ''], cell('◆', 1), [' ', ''], cell('›', 2)].map(x => x), [], nowC, [],
+    mixBar(ws), mixLegend(ws), [], ...lv]
+  const row = i => [...(G[i] || []), [' '.repeat(6 - N(G[i] || [])), ''], [' │ ', 'c-subtle'], ...(C[i] || [])]
+  return C.map((_, i) => row(i)) }
+
+// ── option 5: Ticker (~12 rows) ──
+const o5 = st => { const ws = widths(1.5)
+  return [[['◎ ', st === 'idle' ? 'c-success' : 'c-claude b'], [fit(GOAL, W - 2), 'b']], ctr(doing(st)), pipe(st, 11), [],
+  mixBar(ws), mixLegend(ws), [],
+  ...live(st, 3), [],
+  [['⌄ usage', 'c-subtle'], ['  ctx ' + D.ctx + '% · 5h ' + D.five + '% · ◐ ' + D.drift + '%', 'c-dim']]] }
+
+// ── option 6: Mono-colour (dim + one accent; tool-mix by density) ──
+const mono = rows => rows.map(r => r.map(([t, c]) => { if (!c) return [t, c]
+  const inv = /\binv\b/.test(c), b = /\bb\b/.test(c) ? ' b' : ''
+  const col = /c-(claude|suggestion|warning|error)/.test(c) ? 'c-claude' : /c-text/.test(c) ? 'c-text' : 'c-dim'
+  return [t, (inv ? 'inv ' : '') + col + b] }))
+const hd = t => [['── ' + t + ' ', 'c-dim'], ['─'.repeat(W - L(t) - 4), 'c-subtle']]
+const o6 = st => { const ws = widths(1.6)
+  return mono([hd('task'), ...goalRows(st, W), [[' opus-5-5 ', 'inv c-claude b'], ['  ▰▰▱▱ medium', 'c-suggestion']],
+  [['3m · 1 turn · ⎇ main ±5 · ✎ 2 edited', 'c-dim']], [],
+  hd('usage'), meter('context', D.ctx, 14), meter('5h', D.five, 14, '↻' + D.fiveReset), meter('week', D.week, 14, '↻6d'),
+  [['◐ drift ' + D.drift + '%', 'c-dim']], [],
+  hd('tools'), mixCounts(ws, true), mixBar(ws, true), mixLegend(ws, true), [[SHARE + '% knowledge', 'c-claude']], [],
+  pipe(st, 11), ctr(doing(st)), [],
+  hd('live'), ...live(st, 8)]) }
+
+// ── retro (R2 receipt) and specs (S1 checklist), monochrome, shaped per option ──
+const RET = [['◆', 'decisions', 5], ['✕', 'dead ends', 1], ['?', 'open', 2], ['✎', 'files', 14]]
+const b6 = n => '▰'.repeat(Math.min(6, n)) + '▱'.repeat(6 - Math.min(6, n))
+const bw = (n, w = 24) => '█'.repeat(Math.round(Math.min(6, n) / 6 * w)) + '░'.repeat(w - Math.round(Math.min(6, n) / 6 * w))
+const T = (t, c = 'c-text') => [[t, c]]
+const head = [['── session 2026-12-01 ──', 'c-dim']]
+const foot = [[], [['saved to .claude/helm/knowledge', 'c-dim']]]
+const SP = [['●', 'interface-taste', 'honoured'], ['◐', 'lean-output', 'drifted'], ['○', 'i-have-adhd', 'unchecked']]
+const RETRO = [
+  () => [head, ...RET.map(([g, n, c]) => [[g + ' ' + fit(n, 10) + ' ', 'c-text'], [String(c).padStart(2) + ' ', 'b'], [b6(c), 'c-text']]), ...foot],
+  () => [head, [], ...RET.flatMap(([g, n, c]) => [[[g + ' ' + fit(n, 10) + ' ', 'c-text'], [String(c).padStart(2), 'b']], [['  ' + bw(c), 'c-text']]]), ...foot],
+  () => [head, [['│', 'c-dim']], ...RET.flatMap(([g, n, c], i) => [[['├─ ' + g + ' ' + fit(n, 10) + ' ', 'c-text'], [String(c).padStart(2) + ' ', 'b'], [b6(c), 'c-text']],
+    ...(i < 3 ? [[['│    ' + ['CSV tables · tool-mix bar', 'embeddings in the index', 'herdr team removal'][i], 'c-dim']]] : [])]), [['╵', 'c-dim']], ...foot.slice(1)],
+  () => [[['── 2026-12-01 ──', 'c-dim']], [], ...RET.map(([g, n, c]) => [[g + '  ', 'c-text'], [b6(c), 'c-text'], ['  ' + String(c).padStart(2), 'b']]), ...foot.slice(1)],
+  () => [[['◆5 ✕1 ?2 ✎14', 'b']], [['▰▰▰▰▰▱ ▰▱▱▱▱▱ ▰▰▱▱▱▱ ▰▰▰▰▰▰', 'c-text']], [['2026-12-01', 'c-dim']]],
+  () => mono([head, ...RET.map(([g, n, c]) => [[g + ' ' + fit(n, 10) + ' ', 'c-text'], [String(c).padStart(2) + ' ', 'b'], [b6(c).replace(/▰/g, '▓').replace(/▱/g, '░'), g === '?' ? 'c-claude' : 'c-dim']]), ...foot])]
+const SPECS = [
+  () => SP.map(([g, n, s]) => [[g + ' ' + fit(n, 17) + ' ', 'c-text'], [s, 'c-dim']]),
+  () => [[['● 1  ◐ 1  ○ 1  ', 'c-text'], ['▰▰▱▱▱▱ 1 of 3 honoured', 'c-dim']], [], ...SP.map(([g, n, s]) => [[g + ' ' + fit(n, 17) + ' ', 'c-text'], [s, 'c-dim']])],
+  () => [[['│', 'c-dim']], ...SP.map(([g, n, s], i) => [[(i === 2 ? '└─ ' : '├─ ') + g + ' ' + fit(n, 15) + ' ', 'c-text'], [s, 'c-dim']])],
+  () => SP.map(([g, n]) => [[g + '  ', 'c-text'], [n, 'c-text']]),
+  () => [[['●', 'b'], [' interface  ', 'c-text'], ['◐', 'b'], [' lean  ', 'c-text'], ['○', 'b'], [' adhd', 'c-text']]],
+  () => mono(SP.map(([g, n, s]) => [[g + ' ' + fit(n, 17) + ' ', 'c-text'], [s, g === '◐' ? 'c-claude' : 'c-dim']]))]
+
+const OPTIONS = [
+  { name: 'Calm column', note: 'The deck as it is today, top to bottom; the tool-mix bar is a slim row under the pipeline. Plain aligned receipts.', trade: 'least new, but the bar is small and easy to miss',
+    data: ['need', 'needs new tracking: knowOp fix (knowledge share), spec check against the diff'], fn: o1 },
+  { name: 'Dashboard', note: 'A one-line glance row, then the tool-mix bar as the hero with counts. Retro rows get big bars.', trade: 'drops the focus and usage sections to one line each',
+    data: ['need', 'needs new tracking: knowOp fix, spec check against the diff'], fn: o2 },
+  { name: 'Timeline', note: 'The live list is the spine; the tool-mix is a thin ruler on top; usage is one line at the bottom. Spines in retro and specs.', trade: 'usage and task detail are hidden unless you look at the bottom',
+    data: ['need', 'needs new tracking: knowOp fix, spec check against the diff'], fn: o3 },
+  { name: 'Cockpit', note: 'An icon-only gutter (ctx, 5h, drift, knowledge, agents) beside the content; words only for the task title.', trade: 'you must learn six glyphs; narrow content column',
+    data: ['need', 'needs new tracking: knowOp fix, spec check against the diff'], fn: o4 },
+  { name: 'Ticker', note: 'About 12 rows: task, pipeline, tool-mix, three live lines; usage folded behind a hint. Retro and specs in one line each.', trade: 'compact, but numbers hide until you unfold usage',
+    data: ['ok', 'uses data we have (deck); needs new tracking: knowOp fix, spec check against the diff'], fn: o5 },
+  { name: 'Mono-colour', note: 'Two colours only (dim + one accent); the tool-mix uses density fills so it reads without colour.', trade: 'calmest, but loses the red/amber warning signal',
+    data: ['need', 'needs new tracking: knowOp fix, spec check against the diff'], fn: o6 },
+]
+const row = segs => segs.map(([t, c]) => `<span class="${c || ''}">${esc(t)}</span>`).join('')
+const render = rows => rows.map(row).join('\n')
+const grid = document.getElementById('grid')
+let state = 'thinking', pick = null
+grid.innerHTML = OPTIONS.map((o, i) => `<section class="card" data-i="${i + 1}">
+  <h2><span class="n">${i + 1}</span>${esc(o.name)}</h2><p class="note">${esc(o.note)}</p>
+  <div class="badges"><span class="badge keep">keeps: tool-mix bar · receipt · checklist</span><span class="badge ${o.data[0]}">${esc(o.data[1])}</span><span class="badge trade">trade-off: ${esc(o.trade)}</span></div>
+  <div class="panes"><div class="p"><h4>deck pane</h4><pre class="deck"></pre></div><div class="p"><h4>/helm:retro</h4><pre class="md"></pre></div><div class="p"><h4>/helm:specs</h4><pre class="md"></pre></div></div></section>`).join('')
+const cards = [...grid.children]
+function draw() {
+  cards.forEach((c, i) => { const p = c.querySelectorAll('pre'), o = OPTIONS[i]
+    try { p[0].innerHTML = render(i === 4 ? o.fn(state) : pad(o.fn(state), H)); p[1].innerHTML = render(RETRO[i]()); p[2].innerHTML = render(SPECS[i]()) }
+    catch (e) { p[0].textContent = 'error: ' + e.message }
+    c.classList.toggle('chosen', pick === i + 1) })
+  document.getElementById('pick').textContent = pick ? String(pick) : 'none'
+}
+document.body.addEventListener('click', e => {
+  const b = e.target.closest('[data-s]')
+  if (b) { state = b.dataset.s; document.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); return }
+  const c = e.target.closest('.card'); if (c) { const n = +c.dataset.i; pick = pick === n ? null : n; draw() }
+})
+draw()
+</script>
+</body>
+</html>

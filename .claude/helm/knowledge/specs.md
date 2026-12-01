@@ -1,0 +1,1 @@
+- interface-taste: The plugin interface is useful, pleasant and tasteful: it shows only useful information, no bloat, and prefers graphics over words. [doc]

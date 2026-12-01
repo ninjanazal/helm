@@ -61,3 +61,12 @@ export function removeSpec(s: Spec[], ref: string): { specs: Spec[]; removed?: S
   if (i < 0 || i >= s.length) return { specs: s }
   return { specs: s.filter((_, j) => j !== i), removed: s[i] }
 }
+
+/** Status board: one numbered line per spec (numbers match `remove <n>`). */
+export function formatChecklist(specs: Spec[]): string {
+  if (!specs.length) return 'no specs · add with /helm:specs <text>'
+  return specs.map((x, i) => {
+    const t = oneLine(x.text)
+    return `○ ${i + 1}. ${x.name ? `${x.name} [doc]` : t.length > 60 ? `${t.slice(0, 59)}…` : t}`
+  }).join('\n')
+}

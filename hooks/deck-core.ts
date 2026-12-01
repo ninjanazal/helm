@@ -8,6 +8,7 @@ export * from './suggest'
 export * from './charts'
 import { bar, brailleLine, rule } from './charts'
 import { suggestSkills } from './suggest'
+import { KNOW_READ, KNOW_WRITE } from './knowledge'
 import type { KnowStats } from './knowledge'
 import type { DeckAgent, DeckCheck, DeckTodo } from '../types'
 
@@ -19,7 +20,11 @@ export type FeedItem = { at: number; kind: 'find' | 'read' | 'edit' | 'run' | 't
 
 export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 
+export type Mix = { find: number; read: number; edit: number; run: number; test: number; know: number }
+export const ZERO_MIX: Mix = { find: 0, read: 0, edit: 0, run: 0, test: 0, know: 0 }
 export type DeckData = {
+  /** This session's tool calls by kind, for the tool-mix strip. */
+  mix?: Mix
   task?: string
   taskAt?: number
   turns: number
@@ -390,8 +395,9 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
 
   // task: the goal (the live state is shown at the bottom), then model and effort on a line, the mode chips in a centred two-column grid below it, then the session's facts, a blank row before the facts
   const mv = d.running
-  const goal: Line = [d.task ? (d.running ? { t: '◎ ', c: 'claude', b: true } : { t: '✔ ', c: 'success' }) : { t: '· ', d: true },
-    d.task ? { t: marquee(d.task, w - 2, frame, mv), b: true } : { t: 'your next prompt becomes the task', d: true }]
+  const centre = (l: Line): Line => { const p = (w - len(l)) >> 1; return p > 0 ? [{ t: ' '.repeat(p) }, ...l] : l }
+  const goal: Line = centre([d.task ? (d.running ? { t: '◎ ', c: 'claude', b: true } : { t: '✔ ', c: 'success' }) : { t: '· ', d: true },
+    d.task ? { t: marquee(d.task, w - 2, frame, mv), b: true } : { t: 'your next prompt becomes the task', d: true }])
   const ph = d.phase ?? { kind: 'idle' as const }
   // model and effort on a line; lean, workload, testing, advisor and calm in a grid; a chip marks the stored choice
   const modelRow: Line = []
@@ -447,7 +453,7 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     const edited = d.touched.filter(t => t.edited).length
     items.push([{ t: '✎ ', c: 'claude' }, { t: String(edited), b: true }, { t: ' edited', d: true }, ...(d.touched.length - edited ? [{ t: ` ${d.touched.length - edited} read`, d: true }] : [])])
   }
-  sec('head', '▣ TASK', 'claude', [goal, ...settings, ...(modes.length ? [[]] : []), ...flow(items, w)], ph.kind !== 'idle')
+  sec('head', '▣ TASK', 'claude', [goal, ...settings, ...(modes.length ? [[]] : []), ...flow(items, w).map(centre)], ph.kind !== 'idle')
 
   // focus: how far the session has drifted from the task
   const hi = d.drift.score >= DRIFT_AT
@@ -669,25 +675,78 @@ export function pipeline(p: Phase, frame: number, w: number, rows: number, turnT
   return [centre(barRow), [], centre([{ t: spin + ' ', c: tone }, ...label])]
 }
 
-/** The knowledge strip's height in rows, and how long a lit cell stays lit. */
-export const KNOW_ROWS = 1
+/** The tool-mix strip's height in rows, and how long the knowledge segment stays lit. */
+export const KNOW_ROWS = 2
 export const KNOW_LIT_MS = 2000
 
+export type MixKind = keyof Mix
+const MIX_KINDS: MixKind[] = ['find', 'read', 'edit', 'run', 'test', 'know']
+const MIX_GLYPH: Record<MixKind, string> = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', know: '↯' }
+const MIX_TONE: Record<MixKind, string> = { find: 'subtle', read: 'subtle', edit: 'warning', run: 'claude', test: 'success', know: 'suggestion' }
+
+/** The counting kind of a main-loop tool call: knowledge touches count as know, not read; other tools none. */
+export function kindOf(tool: string, input: Record<string, unknown>): MixKind | undefined {
+  if (knowOp(tool, input)) return 'know'
+  if (tool === 'Read') return 'read'
+  if (tool === 'Grep' || tool === 'Glob') return 'find'
+  if (tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit') return 'edit'
+  if (tool === 'Bash') return TEST_RE.test(String(input.command ?? '')) ? 'test' : 'run'
+  return undefined
+}
+
+/** Cell counts per kind summing to exactly `width`, largest remainder, at least 1 for each nonzero kind. */
+export function mixCells(mix: Mix, width: number): Partial<Record<MixKind, number>> {
+  const kinds = MIX_KINDS.filter(k => mix[k] > 0)
+  const total = kinds.reduce((n, k) => n + mix[k], 0)
+  const out: Partial<Record<MixKind, number>> = {}
+  if (!total) return out
+  const exact = (k: MixKind) => (mix[k] * width) / total
+  let sum = 0
+  for (const k of kinds) { out[k] = Math.max(1, Math.floor(exact(k))); sum += out[k]! }
+  while (sum < width) { const k = kinds.reduce((a, b) => (exact(b) - out[b]! > exact(a) - out[a]! ? b : a)); out[k]!++; sum++ }
+  while (sum > width) { const k = kinds.filter(x => out[x]! > 1).reduce((a, b) => (out[b]! - exact(b) > out[a]! - exact(a) ? b : a)); out[k]!--; sum-- }
+  return out
+}
+
 /**
- * One row, centred, under the pipeline: a bold `≡ know` cell (dim-filled; lit `suggestion` for 2000 ms after a knowledge
- * read, `warning` after a write) then `N topics · T tables · P%` dim (tables omitted at 0, just `empty` with nothing)
- * and ` · K stale` in warning when some. None without stats or when it does not fit.
+ * Two rows, centred, under the pipeline: this session's tool calls split by kind as a bar (find, read, edit, run, test,
+ * know; the know segment bold, lit for 2000 ms after a knowledge read or write) and ` ↯NN%` its know share; under it a
+ * legend glyph below each segment's first cell, and ` ⚠N` when entries are stale. Empty: a dim `▱` row and `≡ know`.
+ * None when it does not fit.
  */
-export type KnowView = { stats?: KnowStats; op?: 'read' | 'write'; at?: number }
+export type KnowView = { mix?: Mix; stats?: KnowStats; op?: 'read' | 'write'; at?: number }
 export function knowStrip(k: KnowView, now: number, w: number, rows: number): Line[] {
-  if (!k.stats || rows < KNOW_ROWS || w < PIPE_W) return []
+  if (rows < KNOW_ROWS || w < PIPE_W) return []
+  const bw = Math.min(w - 4, 30)
+  const centre = (l: Line): Line => { const c = clip(l, w); const pad = (w - len(c)) >> 1; return pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c }
+  const mix = k.mix ?? ZERO_MIX
+  const total = MIX_KINDS.reduce((n, x) => n + mix[x], 0)
+  if (!total) return [centre([{ t: '▱'.repeat(bw), d: true }]), centre([{ t: '≡ know', d: true }])]
+  const cells = mixCells(mix, bw)
   const lit = k.op && k.at !== undefined && now - k.at < KNOW_LIT_MS ? k.op : undefined
-  const { entries, coverage, stale } = k.stats
-  const tables = k.stats.tables ?? 0
-  const text = entries === 0 && tables === 0 ? ' empty' : ` ${entries} topics${tables > 0 ? ` · ${tables} tables` : ''} · ${coverage}%`
-  const row: Line = [{ t: ' ≡ know ', bg: lit === 'read' ? 'suggestion' : lit === 'write' ? 'warning' : 'subtle', b: true }, { t: text, d: true }, ...(stale > 0 ? [{ t: ` · ${stale} stale`, c: 'warning' }] : [])]
-  const c = clip(row, w); const pad = (w - len(c)) >> 1
-  return [pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c]
+  const bar: Line = []
+  const legend: Line = []
+  let col = 0
+  let used = 0
+  for (const kind of MIX_KINDS) {
+    const n = cells[kind]
+    if (!n) continue
+    const isKnow = kind === 'know'
+    const seg: Seg = { t: '▰'.repeat(n), c: MIX_TONE[kind], ...(kind === 'read' ? { d: true } : {}), ...(isKnow ? { b: true } : {}), ...(isKnow && lit ? { bg: lit === 'read' ? 'suggestion' : 'warning' } : {}) }
+    bar.push(seg)
+    if (col >= used) {
+      if (col > used) legend.push({ t: ' '.repeat(col - used) })
+      legend.push({ t: MIX_GLYPH[kind], c: MIX_TONE[kind], ...(kind === 'read' ? { d: true } : {}) })
+      used = col + 1
+    }
+    col += n
+  }
+  bar.push({ t: ` ↯${Math.round((mix.know * 100) / total)}%`, c: 'suggestion', b: true })
+  if ((k.stats?.stale ?? 0) > 0) legend.push({ t: `${' '.repeat(Math.max(0, bw - used))} ⚠${k.stats!.stale}`, c: 'warning' })
+  // one shared left pad, taken from the (longer) bar row, so each legend glyph stays under its own segment
+  const pad = Math.max(0, (w - len(bar)) >> 1)
+  const lead: Line = pad > 0 ? [{ t: ' '.repeat(pad) }] : []
+  return [clip([...lead, ...bar], w), clip([...lead, ...legend], w)]
 }
 
 const FEED_ICON: Record<FeedItem['kind'], string> = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', topic: '↯', note: '·' }
@@ -724,5 +783,5 @@ export function knowOp(tool: string, input: Record<string, unknown>): 'read' | '
   if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')
-  return a === 'status' || a === 'stale' ? 'read' : ['add', 'remove', 'vision', 'term'].includes(a) ? 'write' : undefined
+  return (KNOW_READ as readonly string[]).includes(a) ? 'read' : (KNOW_WRITE as readonly string[]).includes(a) ? 'write' : undefined
 }

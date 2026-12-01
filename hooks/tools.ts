@@ -186,8 +186,8 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
   if (tool === 'mcp__helm__advisor') return toolText(await advisorSet($, str(args.action)))
   if (tool === 'mcp__helm__testing') return toolText(await testingSet($, str(args.action)))
   if (tool === 'mcp__helm__knowledge') {
-    const feed = str(args.action) === 'retro' ? await deckData($).then(d => d.feed).catch(() => []) : undefined
-    return toolText(await knowledgeSet($, feed ? { ...args, feed } : args))
+    const d = str(args.action) === 'retro' ? await deckData($).catch(() => undefined) : undefined
+    return toolText(await knowledgeSet($, d ? { ...args, feed: d.feed ?? [], touched: d.touched ?? [] } : args))
   }
   if (tool === 'mcp__helm__table') return toolText(await tableTool($, args))
   if (tool === 'mcp__helm__set_task') {
