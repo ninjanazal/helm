@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { engineIo, setTask } from './task'
 import { leanSet } from './lean'
+import { calmSet } from './calm'
 import { workloadSet } from './workload'
 import { advisorSet } from './advisor'
 import { testingSet } from './testing'
@@ -38,6 +39,16 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         action: { type: 'string', enum: ['open', 'on', 'off', 'task', 'reset'] },
         text: { type: 'string', description: 'For task: the task in one line' },
       },
+    },
+    isDeferred: false,
+  })
+  await $.tool.register({
+    name: 'calm',
+    description: 'Calm mode (ADHD-friendly output, on by default). action: on, off, or status.',
+    inputSchema: {
+      type: 'object',
+      required: ['action'],
+      properties: { action: { type: 'string', enum: ['on', 'off', 'status'] } },
     },
     isDeferred: false,
   })
@@ -86,7 +97,8 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
     description:
       'Project knowledge graph and memory (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
       'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
-      'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved).',
+      'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved), ' +
+      'spec (text, name?, body?), unspec (n | name | text), specs (name?).',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -96,6 +108,9 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         paths: { type: 'array', items: { type: 'string' } },
         note: { type: 'string' },
         text: { type: 'string' },
+        name: { type: 'string' },
+        body: { type: 'string' },
+        n: { type: 'number' },
         term: { type: 'string' },
         node: { type: 'string' },
         depth: { type: 'number' },
@@ -166,6 +181,7 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     const a = str(args.action)
     return toolText(await leanSet($, a === 'on' ? 'full' : a))
   }
+  if (tool === 'mcp__helm__calm') return toolText(await calmSet($, str(args.action)))
   if (tool === 'mcp__helm__workload') return toolText(await workloadSet($, str(args.action)))
   if (tool === 'mcp__helm__advisor') return toolText(await advisorSet($, str(args.action)))
   if (tool === 'mcp__helm__testing') return toolText(await testingSet($, str(args.action)))

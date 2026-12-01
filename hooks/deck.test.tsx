@@ -399,6 +399,17 @@ test('task: testing joins the settings row, wraps when narrow, absent when unset
   expect(text(80, data({ lean: 'full' })).some(l => l.includes('testing'))).toBe(false)
 })
 
+test('task: the calm chip is a fifth chip alone on a third row', () => {
+  const rows = (w: number, calm?: 'off' | 'on') => deck(data({ lean: 'full', workload: 'always', testing: 'thorough', advisor: 'mid', calm }), w, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('').trim())
+  const wide = rows(80, 'on')
+  const at = wide.indexOf('calm ▰ on')
+  expect(at).toBeGreaterThan(wide.findIndex(l => l.startsWith('testing')))
+  expect(wide.some(l => l.includes('calm') && (l.includes('testing') || l.includes('lean')))).toBe(false)
+  expect(rows(80, 'off')).toContain('calm ▱ off')
+  expect(rows(30, 'on')).toContain('calm ▰ on')
+  expect(rows(80).some(l => l.startsWith('calm'))).toBe(false)
+})
+
 test('brailleLine: exact cells for flat, rising, drop, multi-row, partial and clamped', () => {
   expect(brailleLine([50, 50, 50, 50], 2, 1)).toEqual(['⠒⠒'])
   expect(brailleLine([0, 100], 1, 1)).toEqual(['⡜'])

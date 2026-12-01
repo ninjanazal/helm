@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { handleHelmTool, toolArgs } from './tools'
+import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 
 const memStore = () => {
   const m = new Map<string, unknown>()
@@ -21,7 +21,7 @@ test('tools: a non-helm tool name is not handled', async () => {
 })
 
 test('status: lean, workload, testing and advisor each return a text result', async () => {
-  for (const tool of ['mcp__helm__lean', 'mcp__helm__workload', 'mcp__helm__testing', 'mcp__helm__advisor']) {
+  for (const tool of ['mcp__helm__lean', 'mcp__helm__calm', 'mcp__helm__workload', 'mcp__helm__testing', 'mcp__helm__advisor']) {
     const r = await handleHelmTool(fake(), tool, { action: 'status' }) as { result?: string }
     expect(typeof r.result).toBe('string')
     expect(r.result!.length).toBeGreaterThan(0)
@@ -46,6 +46,15 @@ test('lean: off stores off and status reports it', async () => {
   expect(s.result).toContain('Lean is off.')
 })
 
+test('calm: off stores off and status reports it', async () => {
+  const store = memStore()
+  const r = await handleHelmTool(fake(store), 'mcp__helm__calm', { action: 'off' }) as { result?: string }
+  expect(r.result).toContain('Calm off.')
+  expect(await store.get('calm')).toBe('off')
+  const s = await handleHelmTool(fake(store), 'mcp__helm__calm', { action: 'status' }) as { result?: string }
+  expect(s.result).toContain('Calm is off.')
+})
+
 test('testing: an invalid value leaves the stored level unchanged', async () => {
   const store = memStore()
   await store.set('testing', 'off')
@@ -57,4 +66,12 @@ test('testing: an invalid value leaves the stored level unchanged', async () => 
 test('toolArgs: drops tool, tool_use_id and agentId, keeps the rest', () => {
   expect(toolArgs({ tool: 'mcp__helm__deck', tool_use_id: 'u1', agentId: 'a1', action: 'task', text: 'x' }))
     .toEqual({ action: 'task', text: 'x' })
+})
+
+test('tools: knowledge schema has spec actions and name, body, n', async () => {
+  const tools: { name: string; inputSchema: { properties: Record<string, { enum?: string[] }> } }[] = []
+  await registerHelmTools({ tool: { register: async (t: never) => { tools.push(t) } } } as never)
+  const k = tools.find(t => t.name === 'knowledge')!
+  for (const p of ['name', 'body', 'n']) expect(p in k.inputSchema.properties).toBe(true)
+  for (const a of ['spec', 'unspec', 'specs']) expect(k.inputSchema.properties.action!.enum).toContain(a)
 })

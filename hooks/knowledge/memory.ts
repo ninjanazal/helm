@@ -4,6 +4,8 @@ const K = '.claude/helm/knowledge'
 export const VISION = `${K}/vision.md`
 export const DIRECTION = `${K}/direction.md`
 export const DECISIONS = `${K}/decisions.md`
+export const SPECS = `${K}/specs.md`
+export const SPECS_DIR = `${K}/specs`
 export const SESSIONS_DIR = `${K}/sessions`
 
 const QUERY = 'Query the graph (mcp__helm__knowledge graph/path/why/find) before grep.'

@@ -5,6 +5,7 @@ import { COMMIT_RE, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addC
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
+import { readLevel as readCalm } from './calm'
 import { readMode } from './workload'
 import { readLevel as readTesting } from './testing'
 import { readAdvisor, readAdvisorModel } from './advisor'
@@ -64,6 +65,10 @@ async function poll($: EngineInterface) {
   await quiet(async () => {
     const lean = await readLevel($)
     await set($, s => (s.lean === lean ? s : { ...s, lean }))
+  })
+  await quiet(async () => {
+    const calm = await readCalm($)
+    await set($, s => (s.calm === calm ? s : { ...s, calm }))
   })
   await quiet(async () => {
     const workload = await readMode($)
