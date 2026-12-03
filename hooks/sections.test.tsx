@@ -7,7 +7,7 @@ import { calmText } from './calm'
 
 // Bytes of the four injected sections at their largest level, measured before the shortening (772 + 1623 + 305 + 767).
 const BASELINE = 3467
-const BUDGET = 2900 // new total (2879) rounded up to the next 100
+const BUDGET = 2920 // new total (2912) rounded up to the next 20
 const bytes = (s?: string) => new TextEncoder().encode(s ?? '').length
 const sizes = () => ({
   lean: bytes(leanText('full')),

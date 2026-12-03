@@ -107,6 +107,8 @@ cheaper (models rank haiku < sonnet < opus; effort low < medium < high < xhigh <
 move, boilerplate, tests from a spec) goes low on the ladder, e.g. haiku · low; units that read and judge code go
 higher but still under the host. If nothing is cheaper than the host, run the unit inline. If the person declines, write nothing and don't ask again.
 
+Prefer more, smaller units over fewer big ones. Reading, searching and exploration units are haiku · low and return ≤5 lines with path:lines. Every unit's check is a command the unit runs itself and reports as pass/fail. The host keeps planning, the advisor, review by diff, verification and commits.
+
 ## 4c. Ask the advisor about the draft
 Read the advisor level: the file `.claude/helm/advisor` at the project root if it exists, else call `mcp__helm__advisor` with
 `{ "action": "status" }`. `low`: skip this step. `mid` or `high`: if you have the built-in `advisor` tool (no
