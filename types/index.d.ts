@@ -14,6 +14,9 @@ export type DeckTodo = DeckCheck & { id?: string }
 /** A skill the session used: by the Skill tool, or by a slash command. */
 export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 
+/** The cheap-model judge's verdict on whether the work left the task, and the turn it was asked at. */
+export type DeckJudge = { verdict: 'on' | 'drifting' | 'fresh'; why: string; turn: number }
+
 export type DeckState = {
   task?: string
   /** The short display title (at most 5 words), set by Claude; `task` stays the drift anchor. */
@@ -63,6 +66,8 @@ export type DeckState = {
   fiveAt?: number
   /** The prompt that starts the next turn, first line. */
   ask?: string
+  /** The judge's last verdict; see `judgeLive` in deck-core. */
+  judge?: DeckJudge
   feed: { at: number; kind: 'find' | 'read' | 'edit' | 'run' | 'test' | 'topic' | 'note'; text: string; note?: string; tone?: 'good' | 'bad' | 'warn' | 'dim' }[]
 }
 

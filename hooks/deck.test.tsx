@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -21,6 +21,45 @@ test('drift weighs context, topic and turns, and topic shift counts new terms', 
   const task = terms('add gdscript support to the parser')
   expect(topicShift(task, terms('gdscript grammar for the parser'))).toBe(1 / 3)
   expect(topicShift(task, new Set())).toBe(0)
+})
+
+test('localTopic: chatter that does not repeat is not drift, a repeated off-task subject is', () => {
+  const task = ['mid', 'feature', 'double', 'grid']
+  expect(localTopic(task, [['yap', 'fine'], ['talk', 'okay2'], ['chat', 'hmm']], [])).toBe(0)
+  expect(localTopic(task, [['invoice', 'billing'], ['invoice', 'refund'], ['billing', 'tax']], [])).toBe(1)
+  expect(localTopic(task, [['invoice', 'grid'], ['invoice', 'grid']], ['src/grid.gd'])).toBe(0.5)
+})
+
+test('driftOf: the judge floors the score, cost can start fresh, vocabulary alone cannot', () => {
+  const base = { ctxPct: 10, local: 1, turns: 2, compactions: 0 }
+  const none = driftOf(base)
+  expect(none.score < 0.7).toBe(true)
+  const drifting = driftOf({ ...base, judge: { verdict: 'drifting', why: 'x', turn: 2 } })
+  expect(drifting.score >= 0.5 && drifting.score < 0.7).toBe(true)
+  const fresh = driftOf({ ...base, judge: { verdict: 'fresh', why: 'x', turn: 2 } })
+  expect(fresh.score >= 0.7).toBe(true)
+  const on = driftOf({ ctxPct: 75, local: 1, turns: 2, compactions: 0, judge: { verdict: 'on', why: 'x', turn: 2 } })
+  expect(on.score >= 0.7).toBe(true)
+  const stale = driftOf({ ...base, turns: 6, judge: { verdict: 'fresh', why: 'x', turn: 2 } })
+  expect(stale.score < 0.7).toBe(true)
+  expect(driftOf({ ctxPct: 75, local: 0, turns: 2, compactions: 0 }).topic).toBe(0)
+  expect(driftOf({ ctxPct: 75, local: 0, turns: 2, compactions: 0, judge: { verdict: 'on', why: 'x', turn: 2 } }).topic).toBe(0)
+  expect(driftOf({ ctxPct: 50, local: 1, turns: 2, compactions: 0 }).score >= 0.5).toBe(true)
+  expect(driftOf({ ctxPct: 10, local: 0, turns: 2, compactions: 0, judge: { verdict: 'drifting', why: 'x', turn: 2 } }).score >= 0.5).toBe(true)
+})
+
+test('focus: judge reason and cost trigger are named; screenshot chatter does not warn', () => {
+  const rows = (x: object, w = 60) => deck(data(x), w, 0, 3.6e6).find(s => s.id === 'focus')!.body.map(l => l.map(s => s.t).join(''))
+  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['screenshot', 'looks'], ['screenshot', 'fine']], turns: 3 }
+  expect(rows({ ...base, drift: driftOf({ ctxPct: 10, local: 0, turns: 3, compactions: 0 }) }).some(r => r.startsWith('Drifting'))).toBe(false)
+  const j = { verdict: 'drifting' as const, why: 'moved to billing work', turn: 12 }
+  expect(rows({ ...base, turns: 12, judge: j, drift: driftOf({ ctxPct: 10, local: 0, turns: 12, compactions: 0, judge: j }) }).join(' ')).toContain('moved to billing work')
+  const on = { verdict: 'on' as const, why: 'same task', turn: 12 }
+  expect(rows({ ...base, turns: 12, judge: on, drift: driftOf({ ctxPct: 75, local: 1, turns: 12, compactions: 0, judge: on }) }).find(r => r.startsWith('Start fresh'))).toBe('Start fresh: the context is 75% full.')
+  const g = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['invoice', 'grid', 'refund', 'billing'], ['invoice', 'grid', 'refund', 'billing']], touched: [{ path: 'src/grid.gd', edited: false }], turns: 3 }
+  const note = rows({ ...g, drift: driftOf({ ctxPct: 75, local: 0.5, turns: 3, compactions: 0 }) }).join(' ')
+  expect(note).toContain('invoice')
+  expect(note).not.toContain('grid')
 })
 
 test('bars: filled, track and threshold cells', () => {
@@ -134,13 +173,15 @@ test('task: delegated %, advisor name and the weaker warning still render', () =
 
 test('focus: the task keywords, and why it drifts only once it does', () => {
   const rows = (x: object, w = 60) => deck(data(x), w, 0, 3.6e6).find(s => s.id === 'focus')!.body.map(l => l.map(s => s.t).join(''))
-  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['deck', 'invoice', 'billing']], turns: 9 }
+  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['deck', 'invoice', 'billing', 'refund'], ['invoice', 'billing', 'refund']], turns: 9 }
   expect(rows({ ...base, drift: drift(10, 0, 2) })[1]).toContain('Add GDScript support')
   expect(rows({ ...base, drift: drift(10, 0, 2) })[2]).toContain('editing hooks/deck-core.ts')
   expect(rows({ ...base, drift: drift(10, 0, 2) })).toHaveLength(3)
-  expect(rows({ ...base, drift: drift(95, 0.5, 2) }).slice(3).join(' ')).toBe('Drifting: the context is 95% full; recent prompts are about invoice, billing, not the task.')
-  expect(rows({ ...base, drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts are about invoice, billing, not the task; the context is 50% full.')
-  expect(rows({ ...base, drift: drift(30, 0.6, 60) }).slice(3).join(' ')).toBe('Drifting: 9 turns on this task; recent prompts are about invoice, billing, not the task; the context is 30% full.')
+  expect(rows({ ...base, drift: drift(95, 0.5, 2) }).slice(3).join(' ')).toBe('Drifting: the context is 95% full; recent prompts are about invoice, billing, refund, not the task.')
+  expect(rows({ ...base, drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts are about invoice, billing, refund, not the task; the context is 50% full.')
+  expect(rows({ ...base, drift: drift(30, 0.6, 60) }).slice(3).join(' ')).toBe('Drifting: 9 turns on this task; recent prompts are about invoice, billing, refund, not the task; the context is 30% full.')
+  expect(rows({ ...base, recent: [['invoice', 'billing'], ['invoice', 'billing']], drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts differ from the task; the context is 50% full.')
+  expect(rows({ ...base, recent: [['invoice', 'billing'], ['invoice', 'billing']], drift: drift(50, 1, 2) }).join(' ')).not.toContain('invoice')
   // no task yet: no focus line
   expect(rows({ taskTerms: [], task: undefined, title: undefined, cur: undefined, drift: drift(10, 0, 2) })).toHaveLength(1)
 })
@@ -789,24 +830,33 @@ test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
   expect(text(empty, 1)).toContain('≡ know')
   expect(knowStrip({ mix }, 0, 23, KNOW_ROWS)).toEqual([])
   expect(knowStrip({ mix }, 0, 40, KNOW_ROWS - 1)).toEqual([])
+  expect(text(knowStrip({ mix: { ...ZERO_MIX, run: 300, know: 1 } }, 0, 60, KNOW_ROWS), 0)).toContain('↯<1%')
+  expect(text(knowStrip({ mix: { ...ZERO_MIX, run: 5, know: 0 } }, 0, 60, KNOW_ROWS), 0)).toContain('↯0%')
 })
 
 test('kindOf: one kind per call, knowledge is not read', () => {
-  expect(kindOf('Read', { file_path: '/r/.claude/helm/knowledge/x.md' })).toBe('know')
+  expect(kindOf('Read', { file_path: '/r/docs/helm/knowledge/x.md' })).toBe('know')
   expect(kindOf('Read', { file_path: 'a.ts' })).toBe('read')
   expect(kindOf('Grep', {})).toBe('find')
   expect(kindOf('Bash', { command: 'make test' })).toBe('test')
   expect(kindOf('Bash', { command: 'ls' })).toBe('run')
   expect(kindOf('mcp__helm__knowledge', { action: 'graph' })).toBe('know')
   expect(kindOf('Agent', {})).toBeUndefined()
+  expect(kindOf('Bash', { command: 'cat docs/helm/index.md' })).toBe('know')
 })
 
 test('knowOp: classifies knowledge tool and file reads', () => {
   expect(knowOp('mcp__helm__knowledge', { action: 'add' })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'status' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/.claude/helm/knowledge/index.md' })).toBe('read')
+  expect(knowOp('Read', { file_path: '/r/docs/helm/knowledge/index.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/GLOSSARY.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
+  expect(knowOp('Bash', { command: 'cat docs/helm/index.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'grep -n x GLOSSARY.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'ls' })).toBeUndefined()
+  expect(knowOp('Bash', { command: 'grep foo src/a.ts' })).toBeUndefined()
+  expect(kindOf('Bash', { command: 'ls' })).toBe('run')
+  expect(kindOf('Bash', { command: 'grep foo src/a.ts' })).toBe('run')
   for (const a of ['graph', 'find', 'why', 'specs']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('read')
   for (const a of ['retro', 'spec']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'zzz' })).toBeUndefined()
@@ -822,5 +872,6 @@ test('anchorTask: text re-anchors drift, a title alone only names, a title is at
   expect(re.taskTerms).toEqual([...terms('redesign the deck pane')])
   expect(anchorTask(s0, 'new text', undefined, 9).title).toBe(undefined)
   expect(anchorTask(s0, '', '', 9)).toBe(s0)
+  expect(anchorTask({ ...s0, judge: { verdict: 'fresh' as const, why: 'x', turn: 1 } }, 'new text', undefined, 9).judge).toBe(undefined)
   expect(titleOf('x'.repeat(60))).toBe('x'.repeat(40))
 })

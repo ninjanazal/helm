@@ -1,12 +1,13 @@
 import type { EngineInterface } from 'claude-code'
 import { extract, family } from './extract'
+import { LOCAL_DIR, projectRoot } from '../root'
 
 export type Node = { id: string; kind: 'file' | 'folder' | 'symbol'; path: string; name?: string; line?: number; note?: string; hash?: string; imports?: string[] }
 export type Edge = { from: string; to: string; kind: 'imports' | 'defines' | 'references' | 'cochange' | 'decided-in'; tag: 'declared' | 'inferred'; weight?: number }
 export type Graph = { version: 1; nodes: Record<string, Node>; edges: Edge[]; builtAt: number }
 type In = { path: string; hash: string; text: string }
 
-export const GRAPH_FILE = '.claude/helm/knowledge/graph.json'
+export const GRAPH_FILE = `${LOCAL_DIR}/graph.json`
 const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', '.git', 'target'])
 const MAX_FILE = 512 * 1024
 const MAX_GRAPH = 2 * 1024 * 1024
@@ -121,7 +122,7 @@ export function capGraph(g: Graph, maxBytes = MAX_GRAPH): Graph {
 // ---- engine glue: every call is guarded and falls back ----
 
 async function root($: EngineInterface): Promise<string> {
-  try { return (await $.session.cwd()) ?? '.' } catch { return '.' }
+  return projectRoot($)
 }
 function readText($: EngineInterface, p: string): Promise<string | undefined> {
   return Promise.resolve($.fs.read(p)).then(String).catch(() => undefined)

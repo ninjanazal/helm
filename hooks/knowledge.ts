@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { DOCS_DIR, projectRoot } from './root'
 import { TABLES_DIR } from './tables'
 import { DECISIONS, DIRECTION, SESSIONS_DIR, VISION, appendDecisions, formatDecision, memorySummary, parseDecisions } from './knowledge/memory'
 import type { Decision } from './knowledge/memory'
@@ -10,8 +11,8 @@ import { SPECS, SPECS_DIR } from './knowledge/memory'
 import { addSpec, formatChecklist, formatSpecs, parseSpecs, removeSpec, slug } from './knowledge/specs'
 
 /**
- * Knowledge store in .claude/helm/knowledge/: index.md (committed area notes), vision.md, direction.md, decisions.md,
- * sessions/ and graph.json (derived, git-ignored). Area notes and decided-in edges are overlaid on the graph at load.
+ * Knowledge store in docs/helm/: index.md (committed area notes), vision.md, direction.md, decisions.md,
+ * sessions/ (committed); graph.json lives in .claude/helm/graph.json (derived, git-ignored). Area notes and decided-in edges are overlaid on the graph at load.
  * The injected section is capped at 2048 bytes. Glossary stays in repo-root GLOSSARY.md. No server, no embeddings.
  * Index line: `- <topic>: <path>[, <path>]{0,2} — <note>`.
  */
@@ -26,7 +27,7 @@ const PENDING_KEY = 'knowledge.retroPending'
 const SESSION_KEY = 'knowledge.sessionId'
 const RAN_KEY = 'knowledge.retroRan'
 
-export const KNOWLEDGE_DIR = '.claude/helm/knowledge'
+export const KNOWLEDGE_DIR = DOCS_DIR
 export const KNOWLEDGE_ID = 'helm:knowledge'
 const INDEX = `${KNOWLEDGE_DIR}/index.md`
 const GLOSSARY = 'GLOSSARY.md'
@@ -102,7 +103,7 @@ export function coverage(e: Entry[], tracked: string[]): number {
 // ---- engine glue ----
 
 async function cwd($: EngineInterface): Promise<string> {
-  try { return (await $.session.cwd()) ?? '.' } catch { return '.' }
+  return projectRoot($)
 }
 const MISSING = /ENOENT|not found|no such file/i
 /** Read a file; undefined when missing, throws on any other error so callers never write from an empty fallback. */

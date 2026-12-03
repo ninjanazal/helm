@@ -1,12 +1,13 @@
 import type { EngineInterface } from 'claude-code'
+import { DOCS_DIR, projectRoot } from './root'
 
 /**
- * Helm tables: read-only CSV files in .claude/helm/tables/, exposed as a names-and-columns session section
+ * Helm tables: read-only CSV files in docs/helm/tables/, exposed as a names-and-columns session section
  * and the mcp__helm__table tool (list, schema, query). Rows come back exact (tabs/newlines escaped);
  * replies are capped at 8 KB, files at 1 MB (UTF-8 bytes). No writes, no server.
  */
 
-export const TABLES_DIR = '.claude/helm/tables'
+export const TABLES_DIR = `${DOCS_DIR}/tables`
 export const TABLES_ID = 'helm:tables'
 
 const MAX_BYTES = 1_048_576
@@ -53,12 +54,8 @@ export function normHeader(h: string[]): string[] {
 
 type Table = { name: string; file: string; large?: boolean; dup?: boolean; cols: string[]; rows: string[][] }
 
-async function cwd($: EngineInterface): Promise<string> {
-  try { return (await $.session.cwd()) ?? '.' } catch { return '.' }
-}
-
 async function load($: EngineInterface): Promise<Table[]> {
-  const dir = `${await cwd($)}/${TABLES_DIR}`
+  const dir = `${await projectRoot($)}/${TABLES_DIR}`
   let entries: unknown[]
   try { entries = (await Promise.resolve($.fs.list(dir))) as unknown[] } catch { return [] }
   const files = (Array.isArray(entries) ? entries : [])

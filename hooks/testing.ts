@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { projectRoot } from './root'
 
 /**
  * Testing: a short system-prompt section that sets how much testing the host writes and runs.
@@ -44,7 +45,7 @@ const storeKey = 'testing'
 
 export async function readLevel($: EngineInterface): Promise<Level> {
   try {
-    const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+    const root = await projectRoot($)
     const f = asLevel(await $.fs.read(`${root}/${TESTING_FILE}`).catch(() => undefined))
     if (f) return f
   } catch { /* fall through */ }

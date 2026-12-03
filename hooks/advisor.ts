@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { projectRoot } from './root'
 
 /**
  * Advisor: a short system-prompt section that says how often to consult the built-in `advisor` tool,
@@ -45,7 +46,7 @@ const storeKey = 'advisor'
 
 export async function readAdvisor($: EngineInterface): Promise<AdvisorLevel> {
   try {
-    const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+    const root = await projectRoot($)
     const f = asAdvisor(await $.fs.read(`${root}/${ADVISOR_FILE}`).catch(() => undefined))
     if (f) return f
   } catch { /* fall through */ }

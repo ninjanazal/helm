@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { normHeader, parseCsv, tableTool, tablesSection } from './tables'
 
-const D = '/p/.claude/helm/tables'
+const D = '/p/docs/helm/tables'
 const fake = (files: Record<string, string>, list: unknown = 'throw') => ({
   session: { cwd: async () => '/p' },
   fs: {

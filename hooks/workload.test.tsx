@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { asMode, workloadText } from './workload'
+import { DEFAULT_MODE, asMode, readMode, workloadText } from './workload'
 
 test('workload: modes parse, off has no text, always differs from sometimes, haiku and sonnet are named', () => {
   expect(asMode(' Always\n')).toBe('always')
@@ -22,4 +22,17 @@ test('workload: modes parse, off has no text, always differs from sometimes, hai
   }
   expect(workloadText('always')).not.toContain('do the unit yourself')
   expect(workloadText('always')).not.toContain('after the plan is settled')
+})
+
+test('workload: always names the review and bulk-read rules, sometimes does not, and the default is always', async () => {
+  expect(workloadText('always')).toContain('diff and check output')
+  expect(workloadText('always')).toContain('Bulk reads')
+  expect(workloadText('always')).toContain('never per unit')
+  expect(workloadText('sometimes')).not.toContain('Bulk reads')
+  const $ = {
+    fs: { read: () => Promise.reject(new Error('no file')) },
+    store: { get: async () => undefined },
+  } as never
+  expect(await readMode($)).toBe('always')
+  expect(DEFAULT_MODE).toBe('always')
 })

@@ -9,7 +9,7 @@ helm is a Claude Code plugin:
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. `/helm:lean off` turns it off. Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
 - **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. `/helm:calm off` turns it off.
 - **Testing:** `/helm:testing` sets how much testing the host writes and runs: `off` (none unless asked), `light` (default, only for risky logic) or `thorough` (test-first, edge cases, a regression test per bug, the full suite). Like lean, it applies from the next session, `/clear` or compaction, and a project can pin it in `.claude/helm/testing`.
-- **Workload:** `/helm:workload` sets how much work the host hands to cheaper sub agents: `off` never does, `sometimes` (default) hands a unit to a cheaper model or lower effort only where it is clearly cheaper and can be briefed exactly, and `always` hands every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper) while the host plans, reviews and verifies. In both non-off modes the plan lists model and effort per unit and you approve it before dispatch. The deck's chip shows the measured share, e.g. `25% delegated`. It applies from the next session, `/clear` or compaction, and pins in `.claude/helm/workload`.
+- **Workload:** `/helm:workload` sets how much work the host hands to cheaper sub agents: `off` never does, `sometimes` hands a unit to a cheaper model or lower effort only where it is clearly cheaper and can be briefed exactly, and `always` (default) hands every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper) while the host plans, reviews and verifies. In both non-off modes the plan lists model and effort per unit and you approve it before dispatch. The deck's chip shows the measured share, e.g. `25% delegated`. It applies from the next session, `/clear` or compaction, and pins in `.claude/helm/workload`.
 - **Advisor:** `/helm:advisor` sets how often the model consults the built-in advisor, with planning as the main trigger: `low` (also on the drafted plan), `mid` (default, plus plan changes and before done) or `high` (plus before planning starts and on every revision). Guidance only. It applies the same way and pins in `.claude/helm/advisor`. The task bar also shows the advisor's model (Claude Code's `advisorModel` setting) and warns when it is weaker than the session model.
 - **Dependencies:** superpowers and mattpocock-skills (workflow skills) install with helm as plugin dependencies; helm's prompt and commit skills route to them and work without them.
 - **Pipeline:** a system-prompt section routes each stage to a skill: design to `mattpocock-skills:grilling`, plan to `superpowers:writing-plans` (or, with a tracker, the model invokes `mattpocock-skills:to-spec` then `to-tickets` itself), build to `superpowers:subagent-driven-development` with `mattpocock-skills:tdd`, bugs to `mattpocock-skills:diagnosing-bugs`, review to `mattpocock-skills:code-review`, ship to `helm:commit` then `mattpocock-skills:pr`. Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
@@ -44,18 +44,20 @@ An old `i-have-adhd` install (its hook needs `node`): `make remove` still remove
 
 ## 🗺️ Knowledge
 
-helm keeps a per-project memory in `.claude/helm/knowledge/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
+helm keeps a per-project memory in `docs/helm/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
+
+helm uses the git top level as the project root (outside git, the directory Claude was opened in), so all its data lives in one place: `docs/helm/` is meant to be committed and shared, `.claude/helm/` is personal. On the first session an older knowledge folder under `.claude/helm/` is moved to `docs/helm` automatically, and nested stray `.claude/helm` folders are only reported.
 
 - `/helm:map [topic]` writes one line per top-level area (up to three paths and a note) and rebuilds the graph.
 - `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes.
-- `/helm:specs` stores your project specifications as one-line specs in `.claude/helm/knowledge/specs.md` or longer docs in `specs/`; they are added only through the command (never injected automatically).
+- `/helm:specs` stores your project specifications as one-line specs in `docs/helm/specs.md` or longer docs in `specs/`; they are added only through the command (never injected automatically).
 - Helm also asks for a retro after a commit lands with checks passing, or when context reaches 80%. A session that ends without one leaves "Retro pending" for the next session.
 
 The session start injects the vision, the direction, the last five decisions and the areas, in at most 2048 bytes. Read the knowledge tool for `status`, `stale`, `graph`, `path`, `find`, `why` and `refs`. `graph.json` is git-ignored and refreshed at session start and 5 s after edits. Entries whose path is gone are reported as stale, never deleted. It is plain Markdown and JSON, with no server, no embeddings and no new dependencies.
 
 ## 📄 Tables (CSV)
 
-Put CSVs in `.claude/helm/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
+Put CSVs in `docs/helm/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
 `mcp__helm__table` is read-only: `list`, `schema` (columns and 3 rows), and `query` with `where` (exact match) and `contains` (text), both case-insensitive and ANDed.
 `limit` is 20 by default, 50 at most. Files over 1 MB are skipped.
 Example: `{action:'query', table:'people', where:{city:'Porto'}}`
@@ -63,7 +65,7 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 ## 🧭 Deck
 
 - `/helm:switch` opens the pane; `/helm:switch on|off` turns helm (the deck and lean mode) on or off for the project; off survives `/clear` and new sessions. Each approved `/helm:prompt` re-anchors the task and resets drift.
-- Drift = 0.4 × context fill + 0.4 × topic shift (new terms vs. the task's first prompt) + 0.2 × turns/60. From 0.50 the Focus tab warns and names the causes (context fill, recent prompts off the task, turn count); at 0.70 it suggests a fresh session.
+- Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. From 0.50 the Focus tab warns and names the cause; 0.70 suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 - Every number comes from the engine or git; cost is the engine's own estimate.
 
 ## ⌨️ Commands
@@ -75,10 +77,10 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 | `/helm:lean [on \| off \| lite \| full]` | Lean mode, on by default: fewer output tokens (answer first, no recap, smallest complete change) without dropping checks. Pin per project with `.claude/helm/lean` |
 | `/helm:calm [on \| off]` | Calm mode, on by default: the model leads with the next action, numbers steps, parks tangents in one line and names finished steps. `off` (or "stop calm") turns it off; applies from the next session, `/clear` or compaction. Pin per project with `.claude/helm/calm` |
 | `/helm:testing [off \| light \| thorough]` | How much testing the host writes and runs: `off` none unless asked, `light` (default) only for risky logic, `thorough` test-first with edge cases, regression tests and the full suite. Pin per project with `.claude/helm/testing` |
-| `/helm:workload [off \| sometimes \| always]` | Hand work to cheaper sub agents: `off` never; `sometimes` (default) only where a cheaper model or lower effort is clearly cheaper and exactly briefable; `always` every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper), host plans and verifies. Non-off modes list model and effort per unit for your approval. The deck chip shows the measured share, e.g. `25% delegated`. Pin per project with `.claude/helm/workload` |
+| `/helm:workload [off \| sometimes \| always]` | Hand work to cheaper sub agents: `off` never; `sometimes` only where a cheaper model or lower effort is clearly cheaper and exactly briefable; `always` (default) every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper), host plans and verifies. Non-off modes list model and effort per unit for your approval. The deck chip shows the measured share, e.g. `25% delegated`. Pin per project with `.claude/helm/workload` |
 | `/helm:advisor [low \| mid \| high]` | How often the model consults the built-in advisor while planning: `low`, `mid` (default), `high`. Pin per project with `.claude/helm/advisor` |
-| `/helm:map [topic]` | Map the repo into the knowledge index (`.claude/helm/knowledge/`): one line per area, with the glossary and vision in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries |
-| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `.claude/helm/knowledge/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes |
+| `/helm:map [topic]` | Map the repo into the knowledge index (`docs/helm/`): one line per area, with the glossary and vision in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries |
+| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `docs/helm/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes |
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
 | `/helm:help` | The full guide |
 

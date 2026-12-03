@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
-import { COMMIT_RE, LIVE_MAX, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, drift, isDeckOn, bottomStack, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, LIVE_MAX, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -10,6 +10,7 @@ import { readMode } from './workload'
 import { readLevel as readTesting } from './testing'
 import { readAdvisor, readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
+import { judgeDue, runJudge } from './judge'
 import { knowledgeStats } from './knowledge'
 import type { KnowStats } from './knowledge'
 
@@ -32,6 +33,10 @@ let phase: Phase = { kind: 'idle' }
 /** The knowledge store's figures and its last read or write, for the strip under the pipeline. */
 let know: KnowView = {}
 async function refreshKnow($: EngineInterface) { know = { ...know, stats: await knowledgeStats($).catch(() => undefined) } }
+/** The focus judge: one nested call at a time, the turn of the last attempt (kept even when it fails), the last prompts it reads. */
+let judging = false
+let lastTry: number | undefined
+let lastAsks: string[] = []
 let tickGen = 0
 /** Off (/helm:switch off): no auto-open, no reopen after /clear, no polling. */
 let deckIsOn = true
@@ -104,15 +109,15 @@ async function poll($: EngineInterface) {
 }
 
 const ctxPct = (s: DeckState) => s.ctx?.percent ?? (s.ctx?.tokens ? (100 * s.ctx.tokens) / s.ctx.window : 0)
+const touchedPaths = (s: DeckState) => (s.touched ?? []).map(t => t.path)
 
 function view(s: DeckState): DeckData {
   const pct = ctxPct(s)
-  const recent = new Set(s.recent.flat())
   return {
     ...s,
     title: s.title,
     limits: s.limits ?? [],
-    drift: drift(pct, topicShift(new Set(s.taskTerms), recent), s.turns),
+    drift: driftOf({ ctxPct: pct, local: localTopic(s.taskTerms, s.recent, touchedPaths(s)), turns: s.turns, compactions: s.compactions, judge: s.judge }),
     running,
     tracker,
   }
@@ -242,16 +247,53 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     const t = [...terms(e.text)]
     await set($, s => {
       if (!s.task) return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), taskAt: now, taskTerms: t, recent: [] }
-      const recent = [...s.recent, t].slice(-3)
-      const before = topicShift(new Set(s.taskTerms), new Set(s.recent.flat()))
-      const after = topicShift(new Set(s.taskTerms), new Set(recent.flat()))
+      // a prompt of fewer than 3 content terms is chatter: it never counts as drift
+      const recent = t.length >= 3 ? [...s.recent, t].slice(-3) : s.recent
+      const touched = touchedPaths(s)
+      const before = localTopic(s.taskTerms, s.recent, touched)
+      const after = localTopic(s.taskTerms, recent, touched)
       const s2 = { ...s, recent }
       return after - before > 0.25 && after > 0.6 ? addFeed(s2, { kind: 'topic', text: e.text.trim().slice(0, 40), tone: 'warn' }, now) : s2
     })
+    if (t.length >= 3) lastAsks = [...lastAsks, e.text.trim().replace(/\s+/g, ' ').slice(0, 200)].slice(-3)
+    void maybeJudge($)
   })
 }
 
+/** Asks the cheap judge whether the work left the task. Async and never blocking; a failed call keeps the local score. */
+async function maybeJudge($: EngineInterface) {
+  const s0 = await read($, state_)
+  if (!s0.task || !judgeDue(s0.turns, lastTry, judging)) return
+  judging = true
+  lastTry = s0.turns
+  // a re-anchor while the call is in flight makes its verdict stale: it is written only to the task it was asked about
+  const at = s0.taskAt
+  const asked = s0.turns
+  try {
+    await quiet(async () => {
+      const r = await runJudge($, { task: s0.task!, prompts: lastAsks, targets: touchedPaths(s0).slice(-5) })
+      const now = await $.clock.now()
+      if (r) await set($, s => (s.taskAt === at ? addFeed({ ...s, judge: { ...r, turn: asked } }, { kind: 'note', text: `judge: ${r.verdict}`, note: r.why.slice(0, 60), tone: r.verdict === 'on' ? 'good' : 'warn' }, now) : s))
+      else await set($, s => (s.taskAt === at ? addFeed(s, { kind: 'note', text: 'judge: no reply', tone: 'dim' }, now) : s))
+    })
+  } finally { judging = false }
+}
+
 const totalTok = (s: DeckState) => tokenSplit(s.tokens).total
+
+/** One feed note after the legacy move: it moved, it stopped, or both stores exist; and the stray `.claude/helm` folders found. */
+export async function deckMigrated($: EngineInterface, m: { moved: boolean; reason?: string; strays: string[] }) {
+  const text = m.moved ? 'helm data moved to docs/helm' : m.reason === 'both exist' ? 'docs/helm and the old .claude/helm data both exist' : m.reason ? `helm move stopped at ${m.reason}` : ''
+  const stray = m.strays.length ? `${m.strays.length} stray .claude/helm folder${m.strays.length > 1 ? 's' : ''}` : ''
+  if (!text && !stray) return
+  const now = await $.clock.now()
+  await quiet(() => set($, s => {
+    let n = s
+    if (text) n = addFeed(n, { kind: 'note', text, tone: 'warn' }, now)
+    if (stray) n = addFeed(n, { kind: 'note', text: stray, note: m.strays[0], tone: 'warn' }, now)
+    return n
+  }))
+}
 
 export async function deckTurnDone($: EngineInterface, e: { agentId?: string }) {
   if (e.agentId) {
@@ -408,11 +450,14 @@ export async function deckOpenNow($: EngineInterface): Promise<string> {
 /** Re-anchors the task: drift and turn counts start again from it. */
 export async function deckTask($: EngineInterface, text?: string, title?: string): Promise<string> {
   const now = await $.clock.now()
+  if (text?.trim()) { lastTry = undefined; lastAsks = [] }
   await set($, s => anchorTask(s, text, title, now))
   return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }
 
 export async function deckReset($: EngineInterface): Promise<string> {
+  lastTry = undefined
+  lastAsks = []
   await set($, s => ({ ...blank(), ctx: s.ctx, limits: s.limits, fiveSeries: s.fiveSeries, fiveAt: s.fiveAt, skills: s.skills, skillsSince: s.skillsSince, cost: s.cost, startedAt: s.startedAt }))
   return 'Deck reset.'
 }

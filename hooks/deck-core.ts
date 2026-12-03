@@ -10,7 +10,7 @@ import { bar, brailleLine, rule } from './charts'
 import { suggestSkills } from './suggest'
 import { KNOW_READ, KNOW_WRITE } from './knowledge'
 import type { KnowStats } from './knowledge'
-import type { DeckAgent, DeckCheck, DeckTodo } from '../types'
+import type { DeckAgent, DeckCheck, DeckJudge, DeckTodo } from '../types'
 
 /** A run of text: `c` its colour, `bg` a fill (the text then draws in `inverseText`), `b` bold, `d` dim. Theme names only. */
 export type Seg = { t: string; c?: string; bg?: string; b?: boolean; d?: boolean }
@@ -68,6 +68,8 @@ export type DeckData = {
   /** The current 5h window's reset time, ms. */
   fiveAt?: number
   drift: Drift
+  /** The cheap-model judge's last verdict on the task (see `judgeLive`). */
+  judge?: DeckJudge
   feed: FeedItem[]
   running: boolean
   /** Skills used, newest last. */
@@ -199,6 +201,55 @@ export function drift(ctxPct: number, topic: number, turns: number): Drift {
   return { score: c + t + n, ctx: c, topic: t, turns: n }
 }
 
+/** Terms of each path, unique. */
+export function pathTerms(paths: string[]): string[] {
+  return [...new Set(paths.flatMap(p => [...terms(p)]))]
+}
+
+/**
+ * Local topic signal: share of the terms that repeat across recent prompts (in at least 2 of them) and are
+ * neither in the task nor in the files touched. Chatter that does not repeat is not drift. 0 under 2 prompts.
+ */
+/** Terms that appear in at least 2 of the prompts, in first-seen order. */
+export function persistentTerms(recent: string[][]): string[] {
+  const count = new Map<string, number>()
+  for (const p of recent) for (const w of new Set(p)) count.set(w, (count.get(w) ?? 0) + 1)
+  return [...count].filter(([, c]) => c >= 2).map(([w]) => w)
+}
+
+export function localTopic(task: string[], recent: string[][], touched: string[]): number {
+  if (recent.length < 2) return 0
+  const persistent = persistentTerms(recent)
+  if (persistent.length === 0) return 0
+  const known = new Set([...task, ...pathTerms(touched)])
+  return persistent.filter(w => !known.has(w)).length / persistent.length
+}
+
+/** The judge's verdict while it is fresh: asked at most once per 3 turns, a verdict counts for 3 turns. */
+export function judgeLive(j: DeckJudge | undefined, turns: number): DeckJudge | undefined {
+  return j && turns - j.turn <= 3 ? j : undefined
+}
+
+/**
+ * The drift score with the judge. A live judge replaces the topic share: `on` -> 0, `drifting` floors the score
+ * at DRIFT_WARN, `fresh` at DRIFT_AT. No live judge -> `local`. Without a fresh verdict the score stays under
+ * DRIFT_AT; context at 70% or 2+ compactions is a cost trigger that starts fresh.
+ */
+export function driftOf(i: { ctxPct: number; local: number; turns: number; compactions: number; judge?: DeckJudge }): Drift {
+  const j = judgeLive(i.judge, i.turns)
+  const d = drift(i.ctxPct, j ? (j.verdict === 'on' ? 0 : i.local) : i.local, i.turns)
+  const judgeFresh = j?.verdict === 'fresh'
+  const cost = i.ctxPct >= 70 || i.compactions >= 2
+  let score = d.score
+  let topic = d.topic
+  if (j?.verdict === 'drifting') score = Math.max(score, DRIFT_WARN)
+  if (judgeFresh) score = Math.max(score, DRIFT_AT)
+  if (score !== d.score) topic = Math.max(0, score - d.ctx - d.turns)
+  if (cost) score = Math.max(score, DRIFT_AT)
+  else if (!judgeFresh) score = Math.min(score, DRIFT_AT - 0.01)
+  return { score, ctx: d.ctx, topic, turns: d.turns }
+}
+
 // ── drawing helpers ───────────────────────────────────────
 
 /** haiku < sonnet < opus < fable, by substring; an unknown name has no rank. */
@@ -261,9 +312,9 @@ export function driftGauge(p: number, w: number): Line[] {
 
 /** The words the task is anchored on, and the recent words that are not part of it. */
 const keywords = (words: string[] | undefined, n: number) => (words ?? []).slice(0, n)
-const strayWords = (d: Pick<DeckData, 'taskTerms' | 'recent'>, n: number) => {
-  const task = new Set(d.taskTerms ?? [])
-  return [...new Set((d.recent ?? []).flat())].filter(w => !task.has(w)).slice(0, n)
+const strayWords = (d: Pick<DeckData, 'taskTerms' | 'recent' | 'touched'>, n: number) => {
+  const known = new Set([...(d.taskTerms ?? []), ...pathTerms((d.touched ?? []).map(t => t.path))])
+  return persistentTerms(d.recent ?? []).filter(w => !known.has(w)).slice(0, n)
 }
 
 /** Word-wrap `text` to rows of at most `w` cells, at most `max` rows; what does not fit is cut with `…`. */
@@ -284,17 +335,20 @@ export function wrapText(text: string, w: number, max: number): string[] {
  * mark, why it drifts: every factor at 25% or more of its cap, strongest first, with the detail that shows it.
  * Works for any task, not only code.
  */
-export function focusNote(d: Pick<DeckData, 'taskTerms' | 'recent' | 'drift' | 'turns' | 'title' | 'cur'>, w: number): Line[] {
+export function focusNote(d: Pick<DeckData, 'taskTerms' | 'recent' | 'touched' | 'drift' | 'turns' | 'title' | 'cur' | 'judge' | 'compactions'>, w: number): Line[] {
   const dr = d.drift
   const rows: Line[] = []
   if (d.title) for (const r of wrapText(d.title, w, 2)) rows.push([{ t: r, b: true }])
   if (d.cur?.doing) rows.push([{ t: wrapText(`${d.cur.doing} ${d.cur.target ?? ''}`.trim(), w, 1)[0] ?? '', d: true }])
   if (dr.score < DRIFT_WARN) return rows
-  const stray = strayWords(d, 3)
+  const strays = strayWords(d, 99)
+  const j = judgeLive(d.judge, d.turns)
+  const topicText = j ? (j.verdict === 'on' ? undefined : j.why) : strays.length >= 3 ? `recent prompts are about ${strays.slice(0, 3).join(', ')}, not the task` : 'recent prompts differ from the task'
   const factors = [
     { share: dr.ctx / 0.4, text: `the context is ${Math.round((dr.ctx / 0.4) * 100)}% full` },
-    { share: dr.topic / 0.4, text: stray.length ? `recent prompts are about ${stray.join(', ')}, not the task` : 'recent prompts differ from the task' },
+    ...(topicText === undefined ? [] : [{ share: dr.topic / 0.4, text: topicText }]),
     { share: dr.turns / 0.2, text: `${d.turns} turns on this task` },
+    ...(d.compactions >= 2 ? [{ share: 1, text: `${d.compactions} compactions` }] : []),
   ].sort((a, b) => b.share - a.share)
   const parts = factors.filter(f => f.share >= 0.25).map(f => f.text)
   const why = `${dr.score >= DRIFT_AT ? 'Start fresh' : 'Drifting'}: ${(parts.length ? parts : [factors[0]!.text]).join('; ')}.`
@@ -731,7 +785,8 @@ export function knowStrip(k: KnowView, now: number, w: number, rows: number): Li
     bar.push({ t: '▰'.repeat(n), c: MIX_TONE[kind], ...dim, ...(isKnow ? { b: true } : {}), ...(isKnow && lit ? { bg: lit === 'read' ? 'suggestion' : 'warning' } : {}) })
     legend.push({ t: (legend.length ? ' ' : '') + MIX_GLYPH[kind] + kind, c: MIX_TONE[kind], ...dim })
   }
-  bar.push({ t: ` ↯${Math.round((mix.know * 100) / total)}%`, c: 'suggestion', b: true })
+  const knowPct = Math.round((mix.know * 100) / total)
+  bar.push({ t: ` ↯${mix.know > 0 && knowPct === 0 ? '<1' : knowPct}%`, c: 'suggestion', b: true })
   if ((k.stats?.stale ?? 0) > 0) legend.push({ t: ` ⚠${k.stats!.stale}`, c: 'warning' })
   return [centre(bar), centre(legend)]
 }
@@ -751,10 +806,10 @@ export const titleOf = (v: string | undefined): string | undefined => v?.trim().
  * Names and/or re-anchors the task. Text re-anchors drift (task, taskAt, taskTerms, recent, turns) and starts untitled
  * unless a title comes with it; a title alone only sets the display title and leaves the anchor untouched.
  */
-export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms: string[]; recent: string[][]; turns: number; title?: string }>(s: S, text: string | undefined, title: string | undefined, now: number): S {
+export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms: string[]; recent: string[][]; turns: number; title?: string; judge?: DeckJudge }>(s: S, text: string | undefined, title: string | undefined, now: number): S {
   const body = text?.trim() ?? ''
   const name = titleOf(title)
-  if (body) return { ...s, task: body.slice(0, 80), taskAt: now, taskTerms: [...terms(body)], recent: [], turns: 0, title: name }
+  if (body) return { ...s, task: body.slice(0, 80), taskAt: now, taskTerms: [...terms(body)], recent: [], turns: 0, title: name, judge: undefined }
   return name ? { ...s, title: name } : s
 }
 
@@ -801,7 +856,11 @@ export function isDeckOn(stored: unknown): boolean {
 
 /** Whether a tool call reads or writes the knowledge store (or the glossary), from its name and input. */
 export function knowOp(tool: string, input: Record<string, unknown>): 'read' | 'write' | undefined {
-  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
+  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('docs/helm/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
+  if (tool === 'Bash') {
+    const c = String(input.command ?? '')
+    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(docs\/helm\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
+  }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')
   return (KNOW_READ as readonly string[]).includes(a) ? 'read' : (KNOW_WRITE as readonly string[]).includes(a) ? 'write' : undefined

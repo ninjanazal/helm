@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { projectRoot } from './root'
 
 /**
  * Calm mode: a short system-prompt section that shapes answers for a reader who loses the thread easily (next
@@ -36,7 +37,7 @@ const storeKey = 'calm'
 
 export async function readLevel($: EngineInterface): Promise<Level> {
   try {
-    const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+    const root = await projectRoot($)
     const f = asLevel(await $.fs.read(`${root}/${CALM_FILE}`).catch(() => undefined))
     if (f) return f
   } catch { /* fall through */ }
