@@ -61,7 +61,7 @@ test('knowledge: section is the summary, under 2048 bytes, with a pending line w
   const $ = fake(files, store)
   const sec = await knowledgeSection($)
   expect(sec).toContain('Vision: small')
-  expect(sec).toContain('Query the graph')
+  expect(sec).toContain('ask the graph first')
   expect(sec).not.toContain('Retro pending')
   expect(new TextEncoder().encode(sec).length).toBeLessThanOrEqual(2048)
   store['knowledge.retroPending'] = 's9'
@@ -98,7 +98,7 @@ test('knowledge: add writes folder notes into graph.json; case-different topic u
   expect(g.nodes['x'].note).toBe('auth: two')
   expect(g.nodes['src/missing.ts'].note).toBe('old: z')
   const sec = await knowledgeSection($)
-  expect(sec.startsWith('Query') || sec.includes('Query the graph')).toBe(true)
+  expect(sec.startsWith('Before you grep') || sec.includes('ask the graph first')).toBe(true)
   expect(await knowledgeSet($, { action: 'stale' })).toContain('old')
   expect(await knowledgeSet($, { action: 'status' })).toContain('100% coverage')
   expect(await knowledgeSet($, { action: 'remove', topic: 'OLD' })).toBe('removed: OLD')
@@ -110,7 +110,7 @@ test('knowledge: index.md stays the committed source; notes are overlaid, sectio
   const files: Record<string, string> = { [idx]: '# K\n- deck: hooks/deck.ts — the pane\n' }
   const $ = fake(files)
   const before = JSON.stringify(files)
-  expect(await knowledgeSection($)).toContain('Query the graph')
+  expect(await knowledgeSection($)).toContain('ask the graph first')
   expect(JSON.stringify(files)).toBe(before)
   expect(files[idx]).toContain('- deck:')
   expect(await knowledgeSet($, { action: 'find', text: 'pane' })).toContain('hooks/deck.ts')

@@ -785,7 +785,8 @@ export function knowStrip(k: KnowView, now: number, w: number, rows: number): Li
     bar.push({ t: '▰'.repeat(n), c: MIX_TONE[kind], ...dim, ...(isKnow ? { b: true } : {}), ...(isKnow && lit ? { bg: lit === 'read' ? 'suggestion' : 'warning' } : {}) })
     legend.push({ t: (legend.length ? ' ' : '') + MIX_GLYPH[kind] + kind, c: MIX_TONE[kind], ...dim })
   }
-  bar.push({ t: ` ↯${Math.round((mix.know * 100) / total)}%`, c: 'suggestion', b: true })
+  const knowPct = Math.round((mix.know * 100) / total)
+  bar.push({ t: ` ↯${mix.know > 0 && knowPct === 0 ? '<1' : knowPct}%`, c: 'suggestion', b: true })
   if ((k.stats?.stale ?? 0) > 0) legend.push({ t: ` ⚠${k.stats!.stale}`, c: 'warning' })
   return [centre(bar), centre(legend)]
 }
@@ -856,6 +857,10 @@ export function isDeckOn(stored: unknown): boolean {
 /** Whether a tool call reads or writes the knowledge store (or the glossary), from its name and input. */
 export function knowOp(tool: string, input: Record<string, unknown>): 'read' | 'write' | undefined {
   if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('docs/helm/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
+  if (tool === 'Bash') {
+    const c = String(input.command ?? '')
+    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(docs\/helm\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
+  }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')
   return (KNOW_READ as readonly string[]).includes(a) ? 'read' : (KNOW_WRITE as readonly string[]).includes(a) ? 'write' : undefined

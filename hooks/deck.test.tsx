@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -830,6 +830,8 @@ test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
   expect(text(empty, 1)).toContain('≡ know')
   expect(knowStrip({ mix }, 0, 23, KNOW_ROWS)).toEqual([])
   expect(knowStrip({ mix }, 0, 40, KNOW_ROWS - 1)).toEqual([])
+  expect(text(knowStrip({ mix: { ...ZERO_MIX, run: 300, know: 1 } }, 0, 60, KNOW_ROWS), 0)).toContain('↯<1%')
+  expect(text(knowStrip({ mix: { ...ZERO_MIX, run: 5, know: 0 } }, 0, 60, KNOW_ROWS), 0)).toContain('↯0%')
 })
 
 test('kindOf: one kind per call, knowledge is not read', () => {
@@ -840,6 +842,7 @@ test('kindOf: one kind per call, knowledge is not read', () => {
   expect(kindOf('Bash', { command: 'ls' })).toBe('run')
   expect(kindOf('mcp__helm__knowledge', { action: 'graph' })).toBe('know')
   expect(kindOf('Agent', {})).toBeUndefined()
+  expect(kindOf('Bash', { command: 'cat docs/helm/index.md' })).toBe('know')
 })
 
 test('knowOp: classifies knowledge tool and file reads', () => {
@@ -848,6 +851,12 @@ test('knowOp: classifies knowledge tool and file reads', () => {
   expect(knowOp('Read', { file_path: '/r/docs/helm/knowledge/index.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/GLOSSARY.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
+  expect(knowOp('Bash', { command: 'cat docs/helm/index.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'grep -n x GLOSSARY.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'ls' })).toBeUndefined()
+  expect(knowOp('Bash', { command: 'grep foo src/a.ts' })).toBeUndefined()
+  expect(kindOf('Bash', { command: 'ls' })).toBe('run')
+  expect(kindOf('Bash', { command: 'grep foo src/a.ts' })).toBe('run')
   for (const a of ['graph', 'find', 'why', 'specs']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('read')
   for (const a of ['retro', 'spec']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'zzz' })).toBeUndefined()

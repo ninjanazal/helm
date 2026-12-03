@@ -9,7 +9,7 @@ export const SPECS = `${K}/specs.md`
 export const SPECS_DIR = `${K}/specs`
 export const SESSIONS_DIR = `${K}/sessions`
 
-const QUERY = 'Query the graph (mcp__helm__knowledge graph/path/why/find) before grep.'
+const QUERY = 'Before you grep, glob or read to find code or a reason, ask the graph first: mcp__helm__knowledge find <term>, why <file or area>, or graph <area>; search files only for what it did not answer.'
 const enc = new TextEncoder()
 const bytes = (s: string) => enc.encode(s).length
 
