@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { projectRoot } from './root'
 import { readLevel as readLean } from './lean'
 
 /**
@@ -43,7 +44,7 @@ const storeKey = 'workload'
 
 export async function readMode($: EngineInterface): Promise<Mode> {
   try {
-    const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+    const root = await projectRoot($)
     const f = asMode(await $.fs.read(`${root}/${WORKLOAD_FILE}`).catch(() => undefined))
     if (f) return f
   } catch { /* fall through */ }

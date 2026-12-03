@@ -1,4 +1,4 @@
-import { helmIsOn, deckCleared, deckData, deckMeasure, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
+import { helmIsOn, deckCleared, deckData, deckMeasure, deckMigrated, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
 import type { Register } from 'claude-code'
 import { leanText, readLevel, LEAN_ID } from './lean'
 import { calmText, readLevel as readCalm, CALM_ID } from './calm'
@@ -11,6 +11,8 @@ import { TABLES_ID, tablesSection } from './tables'
 import { autoSkillText } from './autoskill'
 import { suggestSkills } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
+import { engineMigrateIo, migrateLegacy } from './migrate'
+import { projectRoot } from './root'
 
 const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
 
@@ -49,7 +51,10 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
+    // first: nothing may write to docs/helm before the legacy store has moved there
+    const moved = await (async () => migrateLegacy(engineMigrateIo($), await projectRoot($)))().catch(() => undefined)
     await deckStart($)
+    if (moved) await deckMigrated($, moved).catch(() => {})
     await registerHelmTools($).catch(() => {})
     await knowledgeSessionStart($).catch(() => {})
     const r = await next(e)

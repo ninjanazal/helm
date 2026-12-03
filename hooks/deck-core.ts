@@ -855,7 +855,7 @@ export function isDeckOn(stored: unknown): boolean {
 
 /** Whether a tool call reads or writes the knowledge store (or the glossary), from its name and input. */
 export function knowOp(tool: string, input: Record<string, unknown>): 'read' | 'write' | undefined {
-  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
+  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('docs/helm/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')
   return (KNOW_READ as readonly string[]).includes(a) ? 'read' : (KNOW_WRITE as readonly string[]).includes(a) ? 'write' : undefined

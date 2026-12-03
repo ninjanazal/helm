@@ -44,18 +44,20 @@ An old `i-have-adhd` install (its hook needs `node`): `make remove` still remove
 
 ## 🗺️ Knowledge
 
-helm keeps a per-project memory in `.claude/helm/knowledge/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
+helm keeps a per-project memory in `docs/helm/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
+
+helm uses the git top level as the project root (outside git, the directory Claude was opened in), so all its data lives in one place: `docs/helm/` is meant to be committed and shared, `.claude/helm/` is personal. On the first session an older knowledge folder under `.claude/helm/` is moved to `docs/helm` automatically, and nested stray `.claude/helm` folders are only reported.
 
 - `/helm:map [topic]` writes one line per top-level area (up to three paths and a note) and rebuilds the graph.
 - `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes.
-- `/helm:specs` stores your project specifications as one-line specs in `.claude/helm/knowledge/specs.md` or longer docs in `specs/`; they are added only through the command (never injected automatically).
+- `/helm:specs` stores your project specifications as one-line specs in `docs/helm/specs.md` or longer docs in `specs/`; they are added only through the command (never injected automatically).
 - Helm also asks for a retro after a commit lands with checks passing, or when context reaches 80%. A session that ends without one leaves "Retro pending" for the next session.
 
 The session start injects the vision, the direction, the last five decisions and the areas, in at most 2048 bytes. Read the knowledge tool for `status`, `stale`, `graph`, `path`, `find`, `why` and `refs`. `graph.json` is git-ignored and refreshed at session start and 5 s after edits. Entries whose path is gone are reported as stale, never deleted. It is plain Markdown and JSON, with no server, no embeddings and no new dependencies.
 
 ## 📄 Tables (CSV)
 
-Put CSVs in `.claude/helm/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
+Put CSVs in `docs/helm/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
 `mcp__helm__table` is read-only: `list`, `schema` (columns and 3 rows), and `query` with `where` (exact match) and `contains` (text), both case-insensitive and ANDed.
 `limit` is 20 by default, 50 at most. Files over 1 MB are skipped.
 Example: `{action:'query', table:'people', where:{city:'Porto'}}`
@@ -77,8 +79,8 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 | `/helm:testing [off \| light \| thorough]` | How much testing the host writes and runs: `off` none unless asked, `light` (default) only for risky logic, `thorough` test-first with edge cases, regression tests and the full suite. Pin per project with `.claude/helm/testing` |
 | `/helm:workload [off \| sometimes \| always]` | Hand work to cheaper sub agents: `off` never; `sometimes` (default) only where a cheaper model or lower effort is clearly cheaper and exactly briefable; `always` every unit (implementation, exploration, tests, docs) to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper), host plans and verifies. Non-off modes list model and effort per unit for your approval. The deck chip shows the measured share, e.g. `25% delegated`. Pin per project with `.claude/helm/workload` |
 | `/helm:advisor [low \| mid \| high]` | How often the model consults the built-in advisor while planning: `low`, `mid` (default), `high`. Pin per project with `.claude/helm/advisor` |
-| `/helm:map [topic]` | Map the repo into the knowledge index (`.claude/helm/knowledge/`): one line per area, with the glossary and vision in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries |
-| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `.claude/helm/knowledge/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes |
+| `/helm:map [topic]` | Map the repo into the knowledge index (`docs/helm/`): one line per area, with the glossary and vision in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries |
+| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `docs/helm/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes |
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
 | `/helm:help` | The full guide |
 

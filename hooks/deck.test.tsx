@@ -833,7 +833,7 @@ test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
 })
 
 test('kindOf: one kind per call, knowledge is not read', () => {
-  expect(kindOf('Read', { file_path: '/r/.claude/helm/knowledge/x.md' })).toBe('know')
+  expect(kindOf('Read', { file_path: '/r/docs/helm/knowledge/x.md' })).toBe('know')
   expect(kindOf('Read', { file_path: 'a.ts' })).toBe('read')
   expect(kindOf('Grep', {})).toBe('find')
   expect(kindOf('Bash', { command: 'make test' })).toBe('test')
@@ -845,7 +845,7 @@ test('kindOf: one kind per call, knowledge is not read', () => {
 test('knowOp: classifies knowledge tool and file reads', () => {
   expect(knowOp('mcp__helm__knowledge', { action: 'add' })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'status' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/.claude/helm/knowledge/index.md' })).toBe('read')
+  expect(knowOp('Read', { file_path: '/r/docs/helm/knowledge/index.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/GLOSSARY.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
   for (const a of ['graph', 'find', 'why', 'specs']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('read')

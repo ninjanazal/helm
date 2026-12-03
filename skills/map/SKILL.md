@@ -4,7 +4,7 @@ description: Map this repo into helm's knowledge index - which top-level areas e
 argument-hint: "[topic]"
 ---
 
-Build or refresh the knowledge index in `.claude/helm/knowledge/`. This is a judgement task, not a one-call mapper: read narrowly, decide what each area is for, then record it.
+Build or refresh the knowledge index in `docs/helm/`. This is a judgement task, not a one-call mapper: read narrowly, decide what each area is for, then record it.
 
 1. Scope. If `$ARGUMENTS` names a topic, map only that area. Otherwise list the top-level directories with `git ls-files`, and skip dotdirs, `docs`, `test`, `tests`, `fixtures` and `bench`.
 2. Read narrowly. For each area, read its README or entry file and a few representative files (`git ls-files <dir> | head`). Do not read whole trees.

@@ -281,6 +281,20 @@ async function maybeJudge($: EngineInterface) {
 
 const totalTok = (s: DeckState) => tokenSplit(s.tokens).total
 
+/** One feed note after the legacy move: it moved, it stopped, or both stores exist; and the stray `.claude/helm` folders found. */
+export async function deckMigrated($: EngineInterface, m: { moved: boolean; reason?: string; strays: string[] }) {
+  const text = m.moved ? 'helm data moved to docs/helm' : m.reason === 'both exist' ? 'docs/helm and the old .claude/helm data both exist' : m.reason ? `helm move stopped at ${m.reason}` : ''
+  const stray = m.strays.length ? `${m.strays.length} stray .claude/helm folder${m.strays.length > 1 ? 's' : ''}` : ''
+  if (!text && !stray) return
+  const now = await $.clock.now()
+  await quiet(() => set($, s => {
+    let n = s
+    if (text) n = addFeed(n, { kind: 'note', text, tone: 'warn' }, now)
+    if (stray) n = addFeed(n, { kind: 'note', text: stray, note: m.strays[0], tone: 'warn' }, now)
+    return n
+  }))
+}
+
 export async function deckTurnDone($: EngineInterface, e: { agentId?: string }) {
   if (e.agentId) {
     const at = await $.clock.now()

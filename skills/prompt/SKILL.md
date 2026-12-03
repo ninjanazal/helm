@@ -59,7 +59,7 @@ Use this exact shape. The static parts come first; every line has to be specific
 ```
 
 ## 3b. Match the acceptance to the testing level
-Read the testing level: the file `.claude/helm/testing` if it exists, else call `mcp__helm__testing` with
+Read the testing level: the file `.claude/helm/testing` at the project root if it exists, else call `mcp__helm__testing` with
 `{ "action": "status" }`. `off`: acceptance lists only the existing checks the change could break, no new tests.
 `light`: add checks for risky logic only. `thorough`: also add edge-case and regression checks, and the full suite.
 
@@ -73,7 +73,7 @@ Fix it, don't just flag it, if any of these is true:
 - It repeats itself, or holds generic advice that would fit any task.
 
 ## 4b. Offer to split the work (only when it fits)
-First read the workload mode: the file `.claude/helm/workload` if it exists, else call `mcp__helm__workload` with
+First read the workload mode: the file `.claude/helm/workload` at the project root if it exists, else call `mcp__helm__workload` with
 `{ "action": "status" }`. `off`: skip this step silently, never offer a split. `always`: split every
 time, even a single unit going to one cheaper agent, without asking (still pick a model and effort per unit) and
 skip the question below. `sometimes`: as follows.
@@ -108,7 +108,7 @@ move, boilerplate, tests from a spec) goes low on the ladder, e.g. haiku · low;
 higher but still under the host. If nothing is cheaper than the host, run the unit inline. If the person declines, write nothing and don't ask again.
 
 ## 4c. Ask the advisor about the draft
-Read the advisor level: the file `.claude/helm/advisor` if it exists, else call `mcp__helm__advisor` with
+Read the advisor level: the file `.claude/helm/advisor` at the project root if it exists, else call `mcp__helm__advisor` with
 `{ "action": "status" }`. `low`: skip this step. `mid` or `high`: if you have the built-in `advisor` tool (no
 parameters; not `mcp__helm__advisor`, which only sets the level), call it once on the draft before showing it, and fold its answer into the prompt.
 

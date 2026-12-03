@@ -19,9 +19,9 @@ If no `mattpocock-skills:*` skills are in your skill list, add one line after it
 | `/helm:testing [off \| light \| thorough]` | How much testing the host writes and runs. `light` (default): tests only for risky logic. `thorough`: test-first, edge cases, a regression test per bug, the full suite before done. `off`: no tests unless asked. Applies from the next session, `/clear` or compaction. A project can pin it in `.claude/helm/testing`. |
 | `/helm:workload [off \| sometimes \| always]` | How much work the host hands to cheaper sub agents. `off`: never. `sometimes` (default): a unit goes to a cheaper model or lower effort only where it is clearly cheaper and can be briefed exactly. `always`: every unit (implementation, exploration, tests, docs) goes to a cheaper model or effort than the host (haiku < sonnet < opus, never above the host, always cheaper), while the host plans, reviews and verifies. Non-off modes list model and effort per unit for approval before dispatch. The deck chip shows the measured share, e.g. `25% delegated`. Applies from the next session, `/clear` or compaction. A project can pin it in `.claude/helm/workload`. |
 | `/helm:advisor [low \| mid \| high]` | How often the model consults the built-in advisor, with planning as the main trigger. `low`: also on the drafted plan. `mid` (default): plus plan changes and before done. `high`: plus before planning starts, every plan revision and when results do not fit. Applies from the next session, `/clear` or compaction. A project can pin it in `.claude/helm/advisor`. |
-| `/helm:map [topic]` | Map the repo into the knowledge index in `.claude/helm/knowledge/`: one line per area (path and purpose), with the glossary and vision kept in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries. |
-| `/helm:retro` | Record this session's decisions (with why), dead ends, open questions and vision or direction proposals in `.claude/helm/knowledge/`. Catches up on up to 3 earlier sessions. Approves proposals only after you say yes. |
-| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `.claude/helm/knowledge/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes. |
+| `/helm:map [topic]` | Map the repo into the knowledge index in `docs/helm/`: one line per area (path and purpose), with the glossary and vision kept in `GLOSSARY.md` and `vision.md`. Reports coverage and stale entries. |
+| `/helm:retro` | Record this session's decisions (with why), dead ends, open questions and vision or direction proposals in `docs/helm/`. Catches up on up to 3 earlier sessions. Approves proposals only after you say yes. |
+| `/helm:specs [text \| show <name> \| remove <name\|n> \| infer]` | Write project specs (one-line, or longer docs) into `docs/helm/`; list, show or remove them. `infer` proposes specs from README, CLAUDE.md and docs/ and saves them only after you say yes. |
 | `/helm:commit [--dry]` | Commit the staged changes: `type(scope): subject`, bulleted body, no attribution lines. `--dry` only shows the message. |
 | `/helm:help` | This guide. |
 
@@ -47,8 +47,8 @@ helm's system prompt routes each stage to a skill. superpowers and mattpocock-sk
 Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
 
 ## The task
-The current task lives in `.claude/helm/task.md` (git-ignored). Each approved `/helm:prompt` replaces it, and its goal anchors the deck.
+The current task lives in `docs/helm/task.md` (committed, so teammates see it). Each approved `/helm:prompt` replaces it, and its goal anchors the deck.
 
 ## Tables (CSV)
-Put CSVs in `.claude/helm/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
+Put CSVs in `docs/helm/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
 `mcp__helm__table` is read-only: `list`, `schema` (columns and 3 rows), and `query` with `where` (exact) and `contains` (text), case-insensitive, ANDed. `limit` is 20 by default, 50 at most; files over 1 MB are skipped.

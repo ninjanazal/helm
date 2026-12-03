@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { projectRoot } from './root'
 
 /**
  * Lean mode: a short system-prompt section that makes the model write less (answer first, no recap, the smallest
@@ -38,7 +39,7 @@ const storeKey = 'lean'
 
 export async function readLevel($: EngineInterface): Promise<Level> {
   try {
-    const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+    const root = await projectRoot($)
     const f = asLevel(await $.fs.read(`${root}/${LEAN_FILE}`).catch(() => undefined))
     if (f) return f
   } catch { /* fall through */ }

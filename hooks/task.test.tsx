@@ -14,13 +14,13 @@ test('task file: set writes goal and prompt, get reads it back', async () => {
   const { io, files } = memIo()
   expect(await getTask(io, '/p')).toBe(undefined)
   await setTask(io, '/p', 'Full prompt.', 'Add a flag')
-  expect(files['/p/.claude/helm/task.md']).toBe('# Add a flag\n\nFull prompt.\n')
+  expect(files['/p/docs/helm/task.md']).toBe('# Add a flag\n\nFull prompt.\n')
   expect(await getTask(io, '/p')).toBe('# Add a flag\n\nFull prompt.\n')
 })
 
 test('task file: a multi-line goal is folded to one line, an empty file reads as no task', async () => {
-  const { io, files } = memIo({ '/p/.claude/helm/task.md': '  \n' })
+  const { io, files } = memIo({ '/p/docs/helm/task.md': '  \n' })
   expect(await getTask(io, '/p')).toBe(undefined)
   await setTask(io, '/p', '  Do it.  ', 'Fix\n  the bug')
-  expect(files['/p/.claude/helm/task.md']).toBe('# Fix the bug\n\nDo it.\n')
+  expect(files['/p/docs/helm/task.md']).toBe('# Fix the bug\n\nDo it.\n')
 })

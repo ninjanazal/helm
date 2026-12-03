@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { engineIo, setTask } from './task'
+import { projectRoot } from './root'
 import { leanSet } from './lean'
 import { calmSet } from './calm'
 import { workloadSet } from './workload'
@@ -97,7 +98,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'knowledge',
     description:
-      'Project knowledge graph and memory (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
+      'Project knowledge graph and memory (docs/helm). action: add (topic, paths, note), remove (topic), stale, status, ' +
       'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
       'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved), ' +
       'spec (text, name?, body?), unspec (n | name | text), specs (name?).',
@@ -133,7 +134,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   })
   await $.tool.register({
     name: 'table',
-    description: 'Read CSV tables in .claude/helm/tables (read-only). action: list, schema (table), query (table, where, contains, columns, limit)',
+    description: 'Read CSV tables in docs/helm/tables (read-only). action: list, schema (table), query (table, where, contains, columns, limit)',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -151,7 +152,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'set_task',
     description:
-      'Saves the approved prompt as the current task (.claude/helm/task.md) and sets the deck task to its goal. ' +
+      'Saves the approved prompt as the current task (docs/helm/task.md) and sets the deck task to its goal. ' +
       'Call it only after the person approved the prompt.',
     inputSchema: {
       type: 'object',
@@ -201,7 +202,7 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     const prompt = str(args.prompt)?.trim()
     const goal = str(args.goal)?.trim()
     if (!prompt || !goal) return toolText('Error: set_task needs prompt and goal.', true)
-    const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+    const root = await projectRoot($)
     await setTask(engineIo($), root, prompt, goal)
     await deckTask($, goal, cutTitle(args.title))
     return toolText(`Task saved: ${goal}. Say "go" to work on it here.`)
