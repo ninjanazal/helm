@@ -34,18 +34,13 @@ test('driftOf: the judge floors the score, cost can start fresh, vocabulary alon
   const base = { ctxPct: 10, local: 1, turns: 2, compactions: 0 }
   const none = driftOf(base)
   expect(none.score < 0.7).toBe(true)
-  expect(none.fresh).toBe(undefined)
   const drifting = driftOf({ ...base, judge: { verdict: 'drifting', why: 'x', turn: 2 } })
   expect(drifting.score >= 0.5 && drifting.score < 0.7).toBe(true)
   const fresh = driftOf({ ...base, judge: { verdict: 'fresh', why: 'x', turn: 2 } })
   expect(fresh.score >= 0.7).toBe(true)
-  expect(fresh.fresh).toBe('judge')
   const on = driftOf({ ctxPct: 75, local: 1, turns: 2, compactions: 0, judge: { verdict: 'on', why: 'x', turn: 2 } })
   expect(on.score >= 0.7).toBe(true)
-  expect(on.fresh).toBe('cost')
-  expect(driftOf({ ...base, compactions: 2 }).fresh).toBe('cost')
   const stale = driftOf({ ...base, turns: 6, judge: { verdict: 'fresh', why: 'x', turn: 2 } })
-  expect(stale.fresh).toBe(undefined)
   expect(stale.score < 0.7).toBe(true)
   expect(driftOf({ ctxPct: 75, local: 0, turns: 2, compactions: 0 }).topic).toBe(0)
   expect(driftOf({ ctxPct: 75, local: 0, turns: 2, compactions: 0, judge: { verdict: 'on', why: 'x', turn: 2 } }).topic).toBe(0)
@@ -61,7 +56,7 @@ test('focus: judge reason and cost trigger are named; screenshot chatter does no
   expect(rows({ ...base, turns: 12, judge: j, drift: driftOf({ ctxPct: 10, local: 0, turns: 12, compactions: 0, judge: j }) }).join(' ')).toContain('moved to billing work')
   const on = { verdict: 'on' as const, why: 'same task', turn: 12 }
   expect(rows({ ...base, turns: 12, judge: on, drift: driftOf({ ctxPct: 75, local: 1, turns: 12, compactions: 0, judge: on }) }).find(r => r.startsWith('Start fresh'))).toBe('Start fresh: the context is 75% full.')
-  const g = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['invoice', 'grid'], ['invoice', 'grid']], touched: [{ path: 'src/grid.gd', edited: false }], turns: 3 }
+  const g = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['invoice', 'grid', 'refund', 'billing'], ['invoice', 'grid', 'refund', 'billing']], touched: [{ path: 'src/grid.gd', edited: false }], turns: 3 }
   const note = rows({ ...g, drift: driftOf({ ctxPct: 75, local: 0.5, turns: 3, compactions: 0 }) }).join(' ')
   expect(note).toContain('invoice')
   expect(note).not.toContain('grid')
@@ -178,13 +173,15 @@ test('task: delegated %, advisor name and the weaker warning still render', () =
 
 test('focus: the task keywords, and why it drifts only once it does', () => {
   const rows = (x: object, w = 60) => deck(data(x), w, 0, 3.6e6).find(s => s.id === 'focus')!.body.map(l => l.map(s => s.t).join(''))
-  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['deck', 'invoice', 'billing'], ['invoice', 'billing']], turns: 9 }
+  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['deck', 'invoice', 'billing', 'refund'], ['invoice', 'billing', 'refund']], turns: 9 }
   expect(rows({ ...base, drift: drift(10, 0, 2) })[1]).toContain('Add GDScript support')
   expect(rows({ ...base, drift: drift(10, 0, 2) })[2]).toContain('editing hooks/deck-core.ts')
   expect(rows({ ...base, drift: drift(10, 0, 2) })).toHaveLength(3)
-  expect(rows({ ...base, drift: drift(95, 0.5, 2) }).slice(3).join(' ')).toBe('Drifting: the context is 95% full; recent prompts are about invoice, billing, not the task.')
-  expect(rows({ ...base, drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts are about invoice, billing, not the task; the context is 50% full.')
-  expect(rows({ ...base, drift: drift(30, 0.6, 60) }).slice(3).join(' ')).toBe('Drifting: 9 turns on this task; recent prompts are about invoice, billing, not the task; the context is 30% full.')
+  expect(rows({ ...base, drift: drift(95, 0.5, 2) }).slice(3).join(' ')).toBe('Drifting: the context is 95% full; recent prompts are about invoice, billing, refund, not the task.')
+  expect(rows({ ...base, drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts are about invoice, billing, refund, not the task; the context is 50% full.')
+  expect(rows({ ...base, drift: drift(30, 0.6, 60) }).slice(3).join(' ')).toBe('Drifting: 9 turns on this task; recent prompts are about invoice, billing, refund, not the task; the context is 30% full.')
+  expect(rows({ ...base, recent: [['invoice', 'billing'], ['invoice', 'billing']], drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts differ from the task; the context is 50% full.')
+  expect(rows({ ...base, recent: [['invoice', 'billing'], ['invoice', 'billing']], drift: drift(50, 1, 2) }).join(' ')).not.toContain('invoice')
   // no task yet: no focus line
   expect(rows({ taskTerms: [], task: undefined, title: undefined, cur: undefined, drift: drift(10, 0, 2) })).toHaveLength(1)
 })

@@ -82,7 +82,7 @@ export type DeckData = {
   tracker?: boolean
 }
 
-export type Drift = { score: number; ctx: number; topic: number; turns: number; fresh?: 'judge' | 'cost' }
+export type Drift = { score: number; ctx: number; topic: number; turns: number }
 
 export const DRIFT_AT = 0.7
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
@@ -233,7 +233,7 @@ export function judgeLive(j: DeckJudge | undefined, turns: number): DeckJudge | 
 /**
  * The drift score with the judge. A live judge replaces the topic share: `on` -> 0, `drifting` floors the score
  * at DRIFT_WARN, `fresh` at DRIFT_AT. No live judge -> `local`. Without a fresh verdict the score stays under
- * DRIFT_AT; context at 70% or 2+ compactions is a cost trigger that starts fresh (`fresh: 'cost'`).
+ * DRIFT_AT; context at 70% or 2+ compactions is a cost trigger that starts fresh.
  */
 export function driftOf(i: { ctxPct: number; local: number; turns: number; compactions: number; judge?: DeckJudge }): Drift {
   const j = judgeLive(i.judge, i.turns)
@@ -247,8 +247,7 @@ export function driftOf(i: { ctxPct: number; local: number; turns: number; compa
   if (score !== d.score) topic = Math.max(0, score - d.ctx - d.turns)
   if (cost) score = Math.max(score, DRIFT_AT)
   else if (!judgeFresh) score = Math.min(score, DRIFT_AT - 0.01)
-  const fresh = judgeFresh ? 'judge' : cost ? 'cost' : undefined
-  return { score, ctx: d.ctx, topic, turns: d.turns, ...(fresh ? { fresh } : {}) }
+  return { score, ctx: d.ctx, topic, turns: d.turns }
 }
 
 // ── drawing helpers ───────────────────────────────────────
@@ -342,9 +341,9 @@ export function focusNote(d: Pick<DeckData, 'taskTerms' | 'recent' | 'touched' |
   if (d.title) for (const r of wrapText(d.title, w, 2)) rows.push([{ t: r, b: true }])
   if (d.cur?.doing) rows.push([{ t: wrapText(`${d.cur.doing} ${d.cur.target ?? ''}`.trim(), w, 1)[0] ?? '', d: true }])
   if (dr.score < DRIFT_WARN) return rows
-  const stray = strayWords(d, 3)
+  const strays = strayWords(d, 99)
   const j = judgeLive(d.judge, d.turns)
-  const topicText = j ? (j.verdict === 'on' ? undefined : j.why) : stray.length ? `recent prompts are about ${stray.join(', ')}, not the task` : 'recent prompts differ from the task'
+  const topicText = j ? (j.verdict === 'on' ? undefined : j.why) : strays.length >= 3 ? `recent prompts are about ${strays.slice(0, 3).join(', ')}, not the task` : 'recent prompts differ from the task'
   const factors = [
     { share: dr.ctx / 0.4, text: `the context is ${Math.round((dr.ctx / 0.4) * 100)}% full` },
     ...(topicText === undefined ? [] : [{ share: dr.topic / 0.4, text: topicText }]),

@@ -272,7 +272,9 @@ async function maybeJudge($: EngineInterface) {
   try {
     await quiet(async () => {
       const r = await runJudge($, { task: s0.task!, prompts: lastAsks, targets: touchedPaths(s0).slice(-5) })
-      if (r) await set($, s => (s.taskAt === at ? { ...s, judge: { ...r, turn: asked } } : s))
+      const now = await $.clock.now()
+      if (r) await set($, s => (s.taskAt === at ? addFeed({ ...s, judge: { ...r, turn: asked } }, { kind: 'note', text: `judge: ${r.verdict}`, note: r.why.slice(0, 60), tone: r.verdict === 'on' ? 'good' : 'warn' }, now) : s))
+      else await set($, s => (s.taskAt === at ? addFeed(s, { kind: 'note', text: 'judge: no reply', tone: 'dim' }, now) : s))
     })
   } finally { judging = false }
 }

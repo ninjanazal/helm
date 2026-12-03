@@ -9,8 +9,9 @@ import type { DeckJudge } from '../types'
 export type Verdict = DeckJudge['verdict']
 const VERDICTS: readonly Verdict[] = ['on', 'drifting', 'fresh']
 
+/** Run via sh so stdin is /dev/null (no 3 s "no stdin data" wait); the prompt is passed as $1, never interpolated. */
 export const JUDGE_ARGV: readonly string[] = [
-  'claude', '-p', '--model', 'haiku', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
+  'sh', '-c', 'exec claude -p --model haiku --setting-sources "" --disable-slash-commands --no-session-persistence "$1" </dev/null', 'judge',
 ]
 
 /** The first `{...}` object in a reply, if it holds a valid verdict. Code fences and prose around it are fine. */
