@@ -28,7 +28,7 @@ If no `mattpocock-skills:*` skills are in your skill list, add one line after it
 ## The deck
 The session's health beside the chat: the task, a drift meter (time for a fresh session?), a skills section (the skill running now, a suggested next skill with why, the last three used), context and 5h limit bars with the pace to the limit, tokens, cost, cache hits, the files this session touched, and a live feed of tool calls. It animates only while a turn runs.
 
-Drift = 0.4 × context fill + 0.4 × topic shift (new terms vs. the task) + 0.2 × turns/60. At 0.70 it suggests a fresh session.
+Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task, falling back to repeated off-task words. At 0.70 it suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 
 ## Pipeline
 helm's system prompt routes each stage to a skill. superpowers and mattpocock-skills are plugin dependencies.

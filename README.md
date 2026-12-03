@@ -63,7 +63,7 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 ## 🧭 Deck
 
 - `/helm:switch` opens the pane; `/helm:switch on|off` turns helm (the deck and lean mode) on or off for the project; off survives `/clear` and new sessions. Each approved `/helm:prompt` re-anchors the task and resets drift.
-- Drift = 0.4 × context fill + 0.4 × topic shift (new terms vs. the task's first prompt) + 0.2 × turns/60. From 0.50 the Focus tab warns and names the causes (context fill, recent prompts off the task, turn count); at 0.70 it suggests a fresh session.
+- Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. From 0.50 the Focus tab warns and names the cause; 0.70 suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 - Every number comes from the engine or git; cost is the engine's own estimate.
 
 ## ⌨️ Commands
