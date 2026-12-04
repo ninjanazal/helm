@@ -55,7 +55,7 @@ export async function readAdvisor($: EngineInterface): Promise<AdvisorLevel> {
 
 /** The advisor's model: Claude Code's `advisorModel` setting, project local, then project, then user. */
 export async function readAdvisorModel($: EngineInterface): Promise<string | undefined> {
-  const root = (await $.session.cwd().catch(() => undefined)) ?? '.'
+  const root = await projectRoot($)
   const home = String((await $.process.run(['printenv', 'HOME'], { timeoutMs: 3000 }).catch(() => undefined))?.stdout ?? '').trim()
   for (const p of [`${root}/.claude/settings.local.json`, `${root}/.claude/settings.json`, ...(home ? [`${home}/.claude/settings.json`] : [])]) {
     try {

@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { projectRoot } from './root'
 
 /** Pipeline: a system-prompt section routing the workflow to mattpocock-skills alongside superpowers. */
 
@@ -36,10 +37,9 @@ export function pipelineText(tracker: boolean): string {
     '- Fallback: if a named mattpocock-skills skill is not in your skill list, skip it or use the superpowers skill it replaces; design falls back to brainstorming.'].join('\n')
 }
 
-/** True when the session cwd has the issue tracker set up. */
+/** True when the project root has the issue tracker set up. */
 export async function trackerFor($: EngineInterface): Promise<boolean> {
-  const cwd = await $.session.cwd().catch(() => undefined)
-  return cwd ? trackerReady($, cwd) : false
+  return trackerReady($, await projectRoot($))
 }
 
 /** The section for this session. */

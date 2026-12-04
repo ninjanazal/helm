@@ -8,3 +8,5 @@
 __pycache__/
 bench/results.jsonl
 GLOSSARY.md
+docs/superpowers/
+docs/helm/task.md
