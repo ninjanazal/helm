@@ -17,7 +17,7 @@ helm is a Claude Code plugin:
 ## 📦 Install
 
 ```
-make setup     # asks: this project or every project, and which pieces (helm, superpowers, Matt Pocock skills)
+make setup     # asks: this project or every project, and which pieces (helm, superpowers, Matt Pocock skills, TokenEconomizer)
 make remove    # asks the same, confirms, then uninstalls
 make status    # what is installed, and where
 ```
