@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
-import { COMMIT_RE, LIVE_MAX, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, live, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -13,6 +13,8 @@ import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
 import { knowledgeStats } from './knowledge'
 import type { KnowStats } from './knowledge'
+import { agentCard } from './knowledge/agents'
+import { projectRoot } from './root'
 
 /**
  * The deck pane: the session's health beside the chat. Every figure comes from the engine (session.measure,
@@ -33,6 +35,19 @@ let phase: Phase = { kind: 'idle' }
 /** The knowledge store's figures and its last read or write, for the strip under the pipeline. */
 let know: KnowView = {}
 async function refreshKnow($: EngineInterface) { know = { ...know, stats: await knowledgeStats($).catch(() => undefined) } }
+/** The project's agents (<root>/.claude/agents/*.md), read at session start and after an agent is saved. */
+async function refreshAgents($: EngineInterface) {
+  const dir = `${await projectRoot($)}/.claude/agents`
+  const names = await Promise.resolve($.fs.list(dir)).then(l => (Array.isArray(l) ? l : []) as unknown[], () => [])
+  const files = names.map(e => (typeof e === 'string' ? e : (e as { name?: unknown } | null)?.name))
+    .filter((n): n is string => typeof n === 'string').map(n => n.replace(/\/+$/, '')).filter(n => n.endsWith('.md'))
+  const cards = await Promise.all(files.map(async f => {
+    const md = await Promise.resolve($.fs.read(`${dir}/${f}`)).then(String, () => undefined)
+    return md === undefined ? undefined : agentCard(f.slice(0, -3), md)
+  }))
+  const projectAgents = cards.filter((c): c is NonNullable<typeof c> => !!c).sort((a, b) => a.name.localeCompare(b.name))
+  await set($, s => ({ ...s, projectAgents }))
+}
 /** The focus judge: one nested call at a time, the turn of the last attempt (kept even when it fails), the last prompts it reads. */
 let judging = false
 let lastTry: number | undefined
@@ -165,13 +180,12 @@ export const registerDeck: Register = on => {
     const lines = layout(deck(v, w - 1, f, now), w, f, running)
     const strip = knowStrip({ ...know, mix: s.mix }, now, w - 1, KNOW_ROWS).map(l => [{ t: ' ' }, ...l])
     const pipe = pipeline(p, f, w - 1, PIPE_ROWS, s.cur && !s.curDone ? totalTok(s) - s.cur.tok0 : 0).map(l => [{ t: ' ' }, ...l])
-    const list = live(v, w, LIVE_MAX + 1, f, now)
     const bodyRows = e.props.placement === 'dock' ? (e.props.scroll?.bodyRows ?? 0) : 0
     if (bodyRows > 0) {
-      lines.splice(Math.max(0, bodyRows - list.length))
-      lines.push(...bottomStack({ pipe, strip, live: list }, bodyRows - lines.length))
+      lines.splice(Math.max(0, bodyRows - pipe.length - strip.length))
+      lines.push(...bottomStack({ pipe, strip }, bodyRows - lines.length))
     } else {
-      lines.push(...pipe, ...strip, ...(list.length ? [[]] : []), ...list)
+      lines.push(...pipe, ...strip)
     }
     return (
       <Box flexDirection="column" width={cols} paddingX={1}>
@@ -193,6 +207,7 @@ export async function deckStart($: EngineInterface) {
   deckIsOn = isDeckOn(stored)
   await quiet(async () => { tracker = await trackerFor($) })
   await quiet(() => refreshKnow($))
+  await quiet(() => refreshAgents($))
   // /clear and /new fire session.start again: only the newest registration's timers do work.
   const gen = ++tickGen
   $.clock.every(PANE_FRAME_MS, () => void (gen === tickGen && deckIsOn && running && quiet(() => update($, frame, f => f + 1))))
@@ -387,6 +402,7 @@ export async function deckTool($: EngineInterface, e: { tool: string; agentId?: 
       know = { ...know, op, at: now }
       await refreshKnow($)
     }
+    if (tool === 'mcp__helm__knowledge' && input.action === 'agent' && !err) await quiet(() => refreshAgents($))
     if (fp && (tool === 'Read' || tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit')) {
       const cwd = (await $.session.cwd().catch(() => '')) ?? ''
       const rel = cwd && fp.startsWith(cwd + '/') ? fp.slice(cwd.length + 1) : fp.split('/').slice(-3).join('/')
@@ -458,7 +474,7 @@ export async function deckTask($: EngineInterface, text?: string, title?: string
 export async function deckReset($: EngineInterface): Promise<string> {
   lastTry = undefined
   lastAsks = []
-  await set($, s => ({ ...blank(), ctx: s.ctx, limits: s.limits, fiveSeries: s.fiveSeries, fiveAt: s.fiveAt, skills: s.skills, skillsSince: s.skillsSince, cost: s.cost, startedAt: s.startedAt }))
+  await set($, s => ({ ...blank(), ctx: s.ctx, limits: s.limits, fiveSeries: s.fiveSeries, fiveAt: s.fiveAt, skills: s.skills, skillsSince: s.skillsSince, cost: s.cost, startedAt: s.startedAt, projectAgents: s.projectAgents }))
   return 'Deck reset.'
 }
 

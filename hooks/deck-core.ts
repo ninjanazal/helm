@@ -1,15 +1,18 @@
 /**
- * Deck: pure parts (no `$`), so they are unit-tested. The deck is a list of sections (header, focus, usage,
- * agents, todo) drawn open: a coloured title and a rule, no boxes. Colours are theme names only. While a turn
+ * Deck: pure parts (no `$`), so they are unit-tested. The deck is a list of sections (session: drift, context,
+ * limits, cost, tokens), skills, agents, todo) drawn open: a coloured title and a rule, no boxes. Colours are theme names only. While a turn
  * runs the spinner turns and a light sweeps the rule of the sections where work flows; idle, nothing moves.
  */
 
 export * from './suggest'
 export * from './charts'
-import { bar, brailleLine, rule } from './charts'
+import { bar, rule } from './charts'
 import { suggestSkills } from './suggest'
 import { KNOW_READ, KNOW_WRITE } from './knowledge'
 import type { KnowStats } from './knowledge'
+import type { AgentCard } from './knowledge/agents'
+import { sessionRows } from './deck-session'
+import { createdRows } from './deck-agents'
 import type { DeckAgent, DeckCheck, DeckJudge, DeckTodo } from '../types'
 
 /** A run of text: `c` its colour, `bg` a fill (the text then draws in `inverseText`), `b` bold, `d` dim. Theme names only. */
@@ -62,6 +65,8 @@ export type DeckData = {
   cur?: { seq: string; at: number; tok0: number; doing?: string; target?: string }
   history?: { n: number; seq: string; tok: number; ms: number; result: 'ok' | 'warn' | 'err' | 'none'; text: string; ask?: string; cost?: number }[]
   agents?: DeckAgent[]
+  /** The project's .claude/agents cards. */
+  projectAgents?: AgentCard[]
   todos?: DeckTodo[]
   ctxSeries?: number[]
   fiveSeries?: FiveSample[]
@@ -124,7 +129,7 @@ export function fmtDur(ms: number): string {
   return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`
 }
 
-function resetMs(r: string | number | undefined): number | undefined {
+export function resetMs(r: string | number | undefined): number | undefined {
   if (r === undefined) return undefined
   const v = typeof r === 'number' ? (r < 1e12 ? r * 1000 : r) : Date.parse(r)
   return Number.isFinite(v) ? v : undefined
@@ -151,9 +156,6 @@ export function addCtx(series: number[] | undefined, pct: number | undefined): n
 export type FiveSample = { at: number; pct: number }
 
 /** The 5h usage, one sample a minute: a sample within a minute of the last updates its pct and keeps its minute; a reset time that moves forward by over 30 min (a new 5h window) starts the series over; jitter, a backward move or an absent one keeps it. */
-/** The 5h chart needs about half an hour of samples (one a minute) that move by at least FIVE_CHART_SPREAD points; the meter always shows and the chart sits under it, scaled to its own range. */
-export const FIVE_CHART_MIN = 30
-export const FIVE_CHART_SPREAD = 8
 const NEW_WINDOW_MS = 30 * 60_000
 
 export function addFive(series: FiveSample[] | undefined, windowAt: number | undefined, pct: number | undefined, resetsAt: string | number | undefined, at: number): { fiveSeries: FiveSample[]; fiveAt?: number } {
@@ -292,15 +294,15 @@ function clip(l: Line, w: number): Line {
 
 
 
-const level = (p: number) => (p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success')
+export const level = (p: number) => (p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success')
 
 
 /** A section: `title` is drawn in the section's tone, `meta` (counts) dim after it. */
 export type Section = { id: string; title: string; meta?: string; tone: string; body: Line[]; live: boolean }
 
 /** Label column + bar + value, all rows aligned. */
-const DRIFT_WARN = 0.5
-const zone = (p: number) => (p >= DRIFT_AT ? 'error' : p >= DRIFT_WARN ? 'warning' : 'success')
+export const DRIFT_WARN = 0.5
+export const zone = (p: number) => (p >= DRIFT_AT ? 'error' : p >= DRIFT_WARN ? 'warning' : 'success')
 export const driftWord = (p: number) => (p >= DRIFT_AT ? 'start fresh' : p >= DRIFT_WARN ? 'drifting' : 'on task')
 
 /** The drift gauge: one row, the bar filled in the colour of its zone, and a word for the zone after it. */
@@ -310,68 +312,14 @@ export function driftGauge(p: number, w: number): Line[] {
   return [meter('focus', p, w, zone(p), [{ t: word, c: zone(p), b: true }])]
 }
 
-/** The words the task is anchored on, and the recent words that are not part of it. */
-const keywords = (words: string[] | undefined, n: number) => (words ?? []).slice(0, n)
-const strayWords = (d: Pick<DeckData, 'taskTerms' | 'recent' | 'touched'>, n: number) => {
-  const known = new Set([...(d.taskTerms ?? []), ...pathTerms((d.touched ?? []).map(t => t.path))])
-  return persistentTerms(d.recent ?? []).filter(w => !known.has(w)).slice(0, n)
-}
-
-/** Word-wrap `text` to rows of at most `w` cells, at most `max` rows; what does not fit is cut with `…`. */
-export function wrapText(text: string, w: number, max: number): string[] {
-  const rows: string[] = []
-  let cur = ''
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (cur && [...cur].length + 1 + [...word].length > w) { rows.push(cur); cur = word } else cur = cur ? `${cur} ${word}` : word
-  }
-  if (cur) rows.push(cur)
-  const out = rows.slice(0, max).map(r => ([...r].length > w ? [...r].slice(0, Math.max(0, w - 1)).join('') + '…' : r))
-  if (rows.length > max) out[max - 1] = [...out[max - 1]!.replace(/…$/, '')].slice(0, Math.max(0, w - 1)).join('') + '…'
-  return out
-}
-
-/**
- * Sentences on what the session is focused on (the task's own keywords) and, once the bar passes the warning
- * mark, why it drifts: every factor at 25% or more of its cap, strongest first, with the detail that shows it.
- * Works for any task, not only code.
- */
-export function focusNote(d: Pick<DeckData, 'taskTerms' | 'recent' | 'touched' | 'drift' | 'turns' | 'title' | 'cur' | 'judge' | 'compactions'>, w: number): Line[] {
-  const dr = d.drift
-  const rows: Line[] = []
-  if (d.title) for (const r of wrapText(d.title, w, 2)) rows.push([{ t: r, b: true }])
-  if (d.cur?.doing) rows.push([{ t: wrapText(`${d.cur.doing} ${d.cur.target ?? ''}`.trim(), w, 1)[0] ?? '', d: true }])
-  if (dr.score < DRIFT_WARN) return rows
-  const strays = strayWords(d, 99)
-  const j = judgeLive(d.judge, d.turns)
-  const topicText = j ? (j.verdict === 'on' ? undefined : j.why) : strays.length >= 3 ? `recent prompts are about ${strays.slice(0, 3).join(', ')}, not the task` : 'recent prompts differ from the task'
-  const factors = [
-    { share: dr.ctx / 0.4, text: `the context is ${Math.round((dr.ctx / 0.4) * 100)}% full` },
-    ...(topicText === undefined ? [] : [{ share: dr.topic / 0.4, text: topicText }]),
-    { share: dr.turns / 0.2, text: `${d.turns} turns on this task` },
-    ...(d.compactions >= 2 ? [{ share: 1, text: `${d.compactions} compactions` }] : []),
-  ].sort((a, b) => b.share - a.share)
-  const parts = factors.filter(f => f.share >= 0.25).map(f => f.text)
-  const why = `${dr.score >= DRIFT_AT ? 'Start fresh' : 'Drifting'}: ${(parts.length ? parts : [factors[0]!.text]).join('; ')}.`
-  const c = dr.score >= DRIFT_AT ? 'error' : 'warning'
-  for (const r of wrapText(why, w, 3)) rows.push([{ t: r, c }])
-  return rows
-}
-
 /** Meters share one bar length: a fixed value column, so bars start and end together. Narrow panes shrink both columns. */
 const VALUE_W = 14
 const SHORT: Record<string, string> = { context: 'ctx', week: 'wk' }
-function meter(label: string, p: number, w: number, c: string, value: Line, mark?: number, trail?: string): Line {
+export function meter(label: string, p: number, w: number, c: string, value: Line, mark?: number): Line {
   const narrow = w < 40
   const lw = narrow ? 5 : 8
   const vw = narrow ? 11 : VALUE_W
   const name = narrow ? (SHORT[label] ?? label).slice(0, lw - 1) : label
-  if (trail) {
-    // value unpadded, the trail right beside it; the bar takes the slack but keeps 4 cells, so the trail is capped to fit
-    const room = w - lw - 4 - 1 - len(value) - 1
-    const tr = trail.trimStart()
-    const t = room > 0 ? tr.slice(-room) : ''
-    if (t.length >= 1) return [{ t: name.padEnd(lw), d: true }, ...bar(p, w - lw - 1 - len(value) - 1 - t.length, c, mark), { t: ' ' }, ...value, { t: ' ' }, { t: t, c }]
-  }
   const bw = Math.max(4, w - lw - 1 - vw)
   return [{ t: name.padEnd(lw), d: true }, ...bar(p, bw, c, mark), { t: ' ' }, ...padTo(value, vw)]
 }
@@ -401,7 +349,7 @@ const clock = (ms: number) => (ms < 60000 ? `${Math.max(0, Math.round(ms / 1000)
 const dot: Seg = { t: ' · ', d: true }
 
 /** Pack items onto rows no wider than `w`, joined by a dim dot, so nothing is cut mid-item while a row has room. */
-function flow(items: Line[], w: number, sep?: string): Line[] {
+export function flow(items: Line[], w: number, sep?: string): Line[] {
   const rows: Line[] = []
   let cur: Line = []
   for (const it of items) {
@@ -420,7 +368,7 @@ export function agentTag(type?: string): string {
 }
 
 /** One sub agent on one row: status, task, then tag · model·effort · tokens (and the clock while running); the task clips first. */
-function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number): Line {
+export function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number): Line {
   const done = a.endedAt !== undefined
   const tag = agentTag(a.type)
   const parts = [tag, a.model ? a.model + (a.effort ? '·' + a.effort : '') : ''].filter(Boolean)
@@ -439,9 +387,9 @@ const CHECK: Record<DeckCheck['state'], (spin: string | undefined) => Seg> = {
 }
 
 /**
- * The deck as sections: header (no title), focus, usage, agents (only with sub agents), todo (only with a
- * task list). Colours are theme names only, so light and dark themes both read; nothing moves unless a
- * turn runs. `w` is the text width inside the pane.
+ * The deck as sections: header (no title), session (drift, context, limits, cost, tokens as colours and values),
+ * skills, agents (workers and created agents), todo (only with a task list). Colours are theme names only, so
+ * light and dark themes both read; nothing moves unless a turn runs. `w` is the text width inside the pane.
  */
 export function deck(d: DeckData, w: number, frame: number, now: number): Section[] {
   const out: Section[] = []
@@ -514,14 +462,8 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   }
   sec('head', '▣ TASK', 'claude', [centre(goal), ...flow(items, w).map(centre), ...(d.branch ? [centre([{ t: `⎇ ${d.branch}`, d: true }])] : []), ...box], ph.kind !== 'idle')
 
-  // focus: how far the session has drifted from the task
-  const hi = d.drift.score >= DRIFT_AT
-  const tone = hi ? 'error' : d.drift.score >= DRIFT_WARN ? 'warning' : 'success'
-  sec('focus', `${hi ? '▲' : '◇'} FOCUS`, tone, [
-    ...driftGauge(d.drift.score, w),
-    ...focusNote(d, w),
-    ...(hi ? [[{ t: narrow ? '→ start fresh' : '→ start a fresh session  ·  /helm:prompt to start the next task', c: 'error', b: true }]] : []),
-  ])
+  // session: drift, context, limits, cost and tokens
+  sec('session', '◷ SESSION', zone(d.drift.score), sessionRows(d, w, now))
 
   // skills: the one running, a suggestion, then the last used
   {
@@ -537,52 +479,18 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     if (rows.length) sec('skills', '✦ SKILLS', running ? 'claude' : 'suggestion', rows)
   }
 
-  // usage: context, the 5h meter and its chart, the week meter, then cost and tokens
-  const body: Line[] = []
-  if (d.ctx) {
-    const p = d.ctx.percent ?? (d.ctx.tokens ? (100 * d.ctx.tokens) / d.ctx.window : 0)
-    const cs = d.ctxSeries ?? []
-    body.push(meter('context', p / 100, w, level(p), [{ t: `${Math.round(p)}%`, c: level(p), b: true }, ...(d.compactions ? [{ t: ' ' + '⟲'.repeat(Math.min(3, d.compactions)), c: 'suggestion' }] : [])]))
-  }
-  const limit = (label: string, l: { percentUsed: number; resetsAt?: string | number }) => {
-    const r = resetMs(l.resetsAt)
-    body.push(meter(label, l.percentUsed / 100, w, level(l.percentUsed), [{ t: `${Math.round(l.percentUsed)}%`, c: level(l.percentUsed), b: true }, { t: r && r > now ? ` ↻${fmtDur(r - now)}` : '', d: true }]))
-  }
-  const five = d.limits.find(l => /five|5h/i.test(l.kind))
-  const fs = d.fiveSeries ?? []
-  if (five) limit('5h', five)
-  if (five && fs.length >= FIVE_CHART_MIN) {
-    const ps = fs.map(x => x.pct), lo = Math.min(...ps), hi = Math.max(...ps)
-    if (hi - lo >= FIVE_CHART_SPREAD) for (const row of brailleLine(ps, w, narrow ? 2 : 3, hi, lo)) body.push([{ t: row, c: level(five.percentUsed) }])
-  }
-  const week = d.limits.find(l => /seven|week|7d/i.test(l.kind))
-  if (week) limit('week', week)
-  const tk = tokenSplit(d.tokens)
-  const sep: Seg = { t: narrow ? ' ' : '  ·  ', d: true }
-  const tail: Line[] = []
-  if (d.cost !== undefined) tail.push([{ t: `$${d.cost.toFixed(2)}`, b: true }])
-  if (tk.total > 0) tail.push(narrow
-    ? [{ t: '↓', c: 'suggestion' }, { t: fmtTok(tk.in) }, { t: ' ' }, { t: '↑', c: 'suggestion' }, { t: fmtTok(tk.out) }]
-    : [{ t: '↓ ', c: 'suggestion' }, { t: fmtTok(tk.in) }, { t: ' in', d: true }, sep, { t: '↑ ', c: 'suggestion' }, { t: fmtTok(tk.out) }, { t: ' out', d: true }])
-  if ((d.delegated ?? 0) > 0) tail.push(narrow
-    ? [{ t: '⌁', c: 'claude' }, { t: fmtTok(d.delegated!) }]
-    : [{ t: '⌁ ', c: 'claude' }, { t: fmtTok(d.delegated!) }, { t: ' agents', d: true }])
-  if (tail.length) {
-    const line: Line = tail.flatMap((l, i) => (i ? [sep, ...l] : l))
-    body.push([{ t: ' '.repeat(Math.max(0, ((w - 1) - len(line)) >> 1)) }, ...line])
-  }
-  if (body.length) sec('usage', '◷ USAGE', 'suggestion', body)
-
-  // agents: only while the session has sub agents; running first, then the most recent finished
+  // agents: the workers (only while the session has sub agents), then the project's created agents
   const ag = d.agents ?? []
-  if (ag.length) {
+  const cards = d.projectAgents ?? []
+  if (ag.length || cards.length) {
     const running = ag.filter(a => a.endedAt === undefined)
     const sorted = [...running, ...ag.filter(a => a.endedAt !== undefined).reverse()]
     const shown = sorted.slice(0, MAX_AGENT_ROWS)
-    const rows = shown.map(a => agentRow(a, w, frame, d.running, now))
+    const rows: Line[] = shown.map(a => agentRow(a, w, frame, d.running, now))
     const total = d.delegated ?? ag.reduce((n, a) => n + a.tokens, 0)
     if (sorted.length > shown.length) rows.push([{ t: `+${sorted.length - shown.length} more · ${fmtTok(Math.max(0, total - shown.reduce((n, a) => n + a.tokens, 0)))}`, d: true }])
-    const meta = [running.length ? `${running.length} running` : '', `${fmtTok(total)} total`].filter(Boolean).join(' · ')
+    if (cards.length) rows.push([{ t: 'created', d: true }], ...createdRows(cards, ag, w, MAX_AGENT_ROWS))
+    const meta = [running.length ? `${running.length} running` : '', ag.length ? `${fmtTok(total)} total` : '', cards.length ? `${cards.length} created` : ''].filter(Boolean).join(' · ')
     sec('agents', '⌁ AGENTS', 'claude', rows, running.length > 0, meta)
   }
 
@@ -791,14 +699,6 @@ export function knowStrip(k: KnowView, now: number, w: number, rows: number): Li
   return [centre(bar), centre(legend)]
 }
 
-const FEED_ICON: Record<FeedItem['kind'], string> = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', topic: '↯', note: '·' }
-/** The live list's age column: `12s`, `4m`, `1h`. */
-const AGE_W = 4
-const FEED_TONE: Record<string, string> = { good: 'success', bad: 'error', warn: 'warning', dim: 'subtle' }
-
-/** Rows the live list shows after its tab, at most. */
-export const LIVE_MAX = 10
-
 /** A display title: trimmed, at most 5 words and 40 characters; undefined when empty. */
 export const titleOf = (v: string | undefined): string | undefined => v?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 40).trim() || undefined
 
@@ -814,38 +714,15 @@ export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms
 }
 
 /**
- * The live list for the free rows, as a timeline: a `live` tab, then up to 10 rows of age, a `│` spine and what
- * happened, newest first: running sub agents (`now`) first and counted in the 10, then the feed. `rows` is the total
- * with the tab. Long text scrolls as a carousel while running. None under 2 rows or when there is nothing to list.
+ * The pane's free rows, exactly `free` of them: blank filler on top, then the pipeline and the knowledge strip.
+ * Too few rows drops the strip first, then the pipeline.
  */
-export function live(d: Pick<DeckData, 'feed' | 'agents' | 'running'>, w: number, rows: number, frame: number, now: number): Line[] {
-  if (rows < 2) return []
-  const out: Line[] = []
-  for (const a of (d.agents ?? []).filter(a => a.endedAt === undefined)) out.push([{ t: 'now'.padStart(AGE_W), c: 'claude' }, { t: ' │ ', c: 'subtle' }, { t: '⌁ ', c: 'claude', b: true }, { t: marquee(`${a.task || 'agent'}${agentTag(a.type) ? ' · ' + agentTag(a.type) : ''}`, Math.max(4, w - AGE_W - 6), frame, d.running), c: 'claude' }])
-  for (const f of [...d.feed].reverse()) {
-    const age = fmtDur(Math.max(0, now - f.at)).split(' ')[0]!
-    const text = f.note ? `${f.text} ${f.note}` : f.text
-    out.push([{ t: age.padStart(AGE_W), c: 'subtle' }, { t: ' │ ', c: 'subtle' }, { t: FEED_ICON[f.kind] + ' ', c: f.tone ? FEED_TONE[f.tone] : 'suggestion' }, { t: marquee(text, Math.max(4, w - AGE_W - 6), frame, d.running), d: true }])
-  }
-  if (!out.length) return []
-  const head: Line = [{ t: ' ● live ', bg: d.running ? 'claude' : 'subtle', b: true }, { t: ` last ${LIVE_MAX} `, d: true }]
-  const tab: Line = [...head, { t: '─'.repeat(Math.max(0, w - len(head))), c: 'subtle' }]
-  return [tab, ...out.slice(0, Math.min(LIVE_MAX, rows - 1)).map(l => [{ t: ' ' }, ...l])].map(l => clip(l, w))
-}
-
-/**
- * The pane's free rows, exactly `free` of them: blank filler on top, then the pipeline, the strip, a blank row, the
- * live list. Too few rows drops the strip, then the pipeline, then the live list's oldest rows (its tab stays).
- */
-export function bottomStack(parts: { pipe: Line[]; strip: Line[]; live: Line[] }, free: number): Line[] {
+export function bottomStack(parts: { pipe: Line[]; strip: Line[] }, free: number): Line[] {
   if (free <= 0) return []
-  let { pipe, strip, live: lv } = parts
-  const used = () => pipe.length + strip.length + (lv.length && pipe.length + strip.length ? 1 : 0) + lv.length
-  if (used() > free) strip = []
-  if (used() > free) pipe = []
-  if (used() > free) lv = lv.slice(0, Math.max(1, free))
-  const gap: Line[] = lv.length && pipe.length + strip.length ? [[]] : []
-  const body = [...pipe, ...strip, ...gap, ...lv]
+  let { pipe, strip } = parts
+  if (pipe.length + strip.length > free) strip = []
+  if (pipe.length + strip.length > free) pipe = []
+  const body = [...pipe, ...strip]
   return [...Array.from({ length: free - body.length }, (): Line => []), ...body]
 }
 

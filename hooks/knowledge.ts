@@ -9,6 +9,7 @@ import { filesFromFeed, formatReceipt, formatSession, retainSessions } from './k
 import type { Retro } from './knowledge/retro'
 import { SPECS, SPECS_DIR } from './knowledge/memory'
 import { addSpec, formatChecklist, formatSpecs, parseSpecs, removeSpec, slug } from './knowledge/specs'
+import { formatDeclined, formatHot, hotFiles, ownedFiles, parseDeclined, validateAgent } from './knowledge/agents'
 
 /**
  * Knowledge store in docs/helm/: index.md (committed area notes), vision.md, direction.md, decisions.md,
@@ -20,8 +21,8 @@ import { addSpec, formatChecklist, formatSpecs, parseSpecs, removeSpec, slug } f
 export type Entry = { topic: string; paths: string[]; note: string }
 export type KnowStats = { entries: number; bytes: number; coverage: number; stale: number; tables?: number; last?: { op: 'read' | 'write'; at: number } }
 
-export const KNOW_READ = ['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs'] as const
-export const KNOW_WRITE = ['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec'] as const
+export const KNOW_READ = ['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs', 'agents'] as const
+export const KNOW_WRITE = ['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec', 'agent', 'agent-decline'] as const
 const LAST_KEY = 'knowledge.last'
 const PENDING_KEY = 'knowledge.retroPending'
 const SESSION_KEY = 'knowledge.sessionId'
@@ -30,6 +31,8 @@ const RAN_KEY = 'knowledge.retroRan'
 export const KNOWLEDGE_DIR = DOCS_DIR
 export const KNOWLEDGE_ID = 'helm:knowledge'
 const INDEX = `${KNOWLEDGE_DIR}/index.md`
+const AGENTS_DIR = '.claude/agents'
+const AGENT_DECLINED = `${KNOWLEDGE_DIR}/agents-declined.md`
 const GLOSSARY = 'GLOSSARY.md'
 const MAX_PATHS = 3
 const MAX_NOTE = 80
@@ -554,6 +557,34 @@ export async function knowledgeSet($: EngineInterface, args: Record<string, unkn
           return `removed: ${r.removed.text}`
         })
       }
+      case 'agents': {
+        const ds = parseDecisions((await readFile($, `${root}/${DECISIONS}`)) ?? '')
+        const files = (await listNames($, `${root}/${AGENTS_DIR}`)).filter(n => /\.md$/.test(n))
+        const mds = await Promise.all(files.map(n => readFile($, `${root}/${AGENTS_DIR}/${n}`)))
+        const ok = await existing($, root, [...new Set(ds.flatMap(d => d.files))])
+        const declined = parseDeclined((await readFile($, `${root}/${AGENT_DECLINED}`)) ?? '')
+        const hot = hotFiles(ds, { exists: f => ok.has(f), owned: ownedFiles(mds.map(m => m ?? '')), declined })
+        return formatHot(hot, files.map(n => n.slice(0, -3)))
+      }
+      case 'agent': {
+        const name = asText(args.name), body = typeof args.body === 'string' ? args.body : ''
+        const names = (await listNames($, `${root}/${AGENTS_DIR}`)).filter(n => /\.md$/.test(n)).map(n => n.slice(0, -3))
+        const why = validateAgent(name, body, names)
+        if (why) return `Error: ${why}`
+        const file = `${AGENTS_DIR}/${name}.md`
+        if ((await readFile($, `${root}/${file}`)) !== undefined) return 'Error: name exists'
+        await $.fs.write(`${root}/${file}`, body)
+        return `Saved ${file}`
+      }
+      case 'agent-decline': {
+        const paths = asList(args.paths).map(cleanPath).filter(Boolean)
+        if (!paths.length) return 'Need paths.'
+        const ds = parseDecisions((await readFile($, `${root}/${DECISIONS}`)) ?? '')
+        const pairs = paths.map(p => [p, ds.filter(d => d.files.includes(p)).length] as [string, number])
+        const prev = (await readStrict($, `${root}/${AGENT_DECLINED}`)) ?? ''
+        await $.fs.write(`${root}/${AGENT_DECLINED}`, formatDeclined(prev, pairs, new Date().toISOString().slice(0, 10)))
+        return `Declined ${pairs.length} file(s).`
+      }
       case 'specs': {
         const name = asText(args.name)
         if (name && !slug(name)) return 'Bad name.'
@@ -562,7 +593,7 @@ export async function knowledgeSet($: EngineInterface, args: Record<string, unkn
         return formatChecklist(cur)
       }
       default:
-        return 'Use add, remove, stale, status, vision, term, graph, path, find, why, refs, retro, approve, spec, unspec or specs.'
+        return 'Use add, remove, stale, status, vision, term, graph, path, find, why, refs, retro, approve, spec, unspec, specs, agents, agent or agent-decline.'
     }
     }
   })()

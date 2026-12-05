@@ -73,7 +73,7 @@ test('tools: knowledge schema has spec actions and name, body, n', async () => {
   await registerHelmTools({ tool: { register: async (t: never) => { tools.push(t) } } } as never)
   const k = tools.find(t => t.name === 'knowledge')!
   for (const p of ['name', 'body', 'n']) expect(p in k.inputSchema.properties).toBe(true)
-  for (const a of ['spec', 'unspec', 'specs']) expect(k.inputSchema.properties.action!.enum).toContain(a)
+  for (const a of ['spec', 'unspec', 'specs', 'agents', 'agent', 'agent-decline']) expect(k.inputSchema.properties.action!.enum).toContain(a)
 })
 
 test('deck task: no text and no title is an error', async () => {

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, FIVE_CHART_MIN, FIVE_CHART_SPREAD, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, brailleLine, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, live, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -48,20 +48,6 @@ test('driftOf: the judge floors the score, cost can start fresh, vocabulary alon
   expect(driftOf({ ctxPct: 10, local: 0, turns: 2, compactions: 0, judge: { verdict: 'drifting', why: 'x', turn: 2 } }).score >= 0.5).toBe(true)
 })
 
-test('focus: judge reason and cost trigger are named; screenshot chatter does not warn', () => {
-  const rows = (x: object, w = 60) => deck(data(x), w, 0, 3.6e6).find(s => s.id === 'focus')!.body.map(l => l.map(s => s.t).join(''))
-  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['screenshot', 'looks'], ['screenshot', 'fine']], turns: 3 }
-  expect(rows({ ...base, drift: driftOf({ ctxPct: 10, local: 0, turns: 3, compactions: 0 }) }).some(r => r.startsWith('Drifting'))).toBe(false)
-  const j = { verdict: 'drifting' as const, why: 'moved to billing work', turn: 12 }
-  expect(rows({ ...base, turns: 12, judge: j, drift: driftOf({ ctxPct: 10, local: 0, turns: 12, compactions: 0, judge: j }) }).join(' ')).toContain('moved to billing work')
-  const on = { verdict: 'on' as const, why: 'same task', turn: 12 }
-  expect(rows({ ...base, turns: 12, judge: on, drift: driftOf({ ctxPct: 75, local: 1, turns: 12, compactions: 0, judge: on }) }).find(r => r.startsWith('Start fresh'))).toBe('Start fresh: the context is 75% full.')
-  const g = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['invoice', 'grid', 'refund', 'billing'], ['invoice', 'grid', 'refund', 'billing']], touched: [{ path: 'src/grid.gd', edited: false }], turns: 3 }
-  const note = rows({ ...g, drift: driftOf({ ctxPct: 75, local: 0.5, turns: 3, compactions: 0 }) }).join(' ')
-  expect(note).toContain('invoice')
-  expect(note).not.toContain('grid')
-})
-
 test('bars: filled, track and threshold cells', () => {
   expect(bar(0.5, 4, 'x').map(s => s.c ?? 'dim').join(',')).toBe('x,subtle')
   expect(bar(0.2, 10, 'x', 0.7).map(s => `${s.c ?? 'dim'}:${s.t.length}`).join(',')).toBe('x:2,subtle:5,warning:1,subtle:2')
@@ -76,7 +62,7 @@ test('deck: every section, fits the width, animates only while running', () => {
   const now = 3.6e6
   const on = deck(data(), 46, 7, now)
   const t = text(on)
-  for (const x of ['Add GDScript', 'FOCUS', 'USAGE', '59%', '42%', '$4.80', '⟲', '⎇ main', 'opus-5-5', 'medium', '12 turns', '1h 00m', '✎ 1 edited']) expect(t).toContain(x)
+  for (const x of ['Add GDScript', 'SESSION', '59%', '42%', '$4.80', '⟲', '⎇ main', 'opus-5-5', 'medium', '12 turns', '1h 00m', '✎ 1 edited']) expect(t).toContain(x)
   expect(t).not.toContain('cache')
   expect(t).not.toContain('■')
   // no live activity section, and no pace or forecast lines
@@ -85,7 +71,7 @@ test('deck: every section, fits the width, animates only while running', () => {
   for (const sec of on) for (const l of sec.body) expect(len(l)).toBeLessThanOrEqual(46)
   // the usage meters' bars line up whatever their values say
   const wk0 = deck(data({ limits: [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }, { kind: 'seven_day', percentUsed: 23, resetsAt: 5 * 3600 }] }), 46, 7, now)
-  const ses = wk0.find(x => x.id === 'usage')!.body.filter(l => l[0]?.t.trim() === 'context' || l[0]?.t.trim() === 'week')
+  const ses = wk0.find(x => x.id === 'session')!.body.filter(l => l[0]?.t.trim() === 'context' || l[0]?.t.trim() === 'week')
   expect(ses.length).toBe(2)
   expect(new Set(ses.map(l => l.map(x => x.t).join('').indexOf(' ', 9 + 20))).size).toBe(1)
   // the task section has a tab; a section is live only while work flows in it and a turn runs
@@ -97,7 +83,7 @@ test('deck: every section, fits the width, animates only while running', () => {
   const idle = deck(data({ running: false, agents: [agent('a')], todos: [{ text: 'x', state: 'working' }] }), 46, 7, now)
   expect(idle.some(x => x.live)).toBe(false)
   expect(text(idle)).toContain('✔')
-  expect(text(deck(data({ drift: drift(95, 1, 60) }), 46, 0, now))).toContain('start a fresh session')
+  expect(text(deck(data({ drift: drift(95, 1, 60) }), 46, 0, now))).toContain('start fresh')
   expect(text(deck(data({ touched: undefined }), 46, 0, now))).not.toContain('edited')
   // unknown figures are hidden, not shown as zero
   const fresh = text(deck(data({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, task: undefined, title: undefined, taskAt: undefined }), 46, 0, now))
@@ -171,21 +157,6 @@ test('task: delegated %, advisor name and the weaker warning still render', () =
   expect(t(80, { model: 'sonnet-5-5' })).not.toContain('mid opus')
 })
 
-test('focus: the task keywords, and why it drifts only once it does', () => {
-  const rows = (x: object, w = 60) => deck(data(x), w, 0, 3.6e6).find(s => s.id === 'focus')!.body.map(l => l.map(s => s.t).join(''))
-  const base = { taskTerms: ['gdscript', 'deck', 'tool', 'chart', 'extra'], recent: [['deck', 'invoice', 'billing', 'refund'], ['invoice', 'billing', 'refund']], turns: 9 }
-  expect(rows({ ...base, drift: drift(10, 0, 2) })[1]).toContain('Add GDScript support')
-  expect(rows({ ...base, drift: drift(10, 0, 2) })[2]).toContain('editing hooks/deck-core.ts')
-  expect(rows({ ...base, drift: drift(10, 0, 2) })).toHaveLength(3)
-  expect(rows({ ...base, drift: drift(95, 0.5, 2) }).slice(3).join(' ')).toBe('Drifting: the context is 95% full; recent prompts are about invoice, billing, refund, not the task.')
-  expect(rows({ ...base, drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts are about invoice, billing, refund, not the task; the context is 50% full.')
-  expect(rows({ ...base, drift: drift(30, 0.6, 60) }).slice(3).join(' ')).toBe('Drifting: 9 turns on this task; recent prompts are about invoice, billing, refund, not the task; the context is 30% full.')
-  expect(rows({ ...base, recent: [['invoice', 'billing'], ['invoice', 'billing']], drift: drift(50, 1, 2) }).slice(3).join(' ')).toBe('Drifting: recent prompts differ from the task; the context is 50% full.')
-  expect(rows({ ...base, recent: [['invoice', 'billing'], ['invoice', 'billing']], drift: drift(50, 1, 2) }).join(' ')).not.toContain('invoice')
-  // no task yet: no focus line
-  expect(rows({ taskTerms: [], task: undefined, title: undefined, cur: undefined, drift: drift(10, 0, 2) })).toHaveLength(1)
-})
-
 test('marquee: fits as is; too long scrolls while running, is cut with … when idle', () => {
   expect(marquee('short', 10, 3, true)).toBe('short')
   expect(marquee('a long goal that does not fit', 10, 0, false)).toBe('a long go…')
@@ -195,50 +166,17 @@ test('marquee: fits as is; too long scrolls while running, is cut with … when 
   expect(marquee('a long goal that does not fit', 10, 4, false)).toBe(marquee('a long goal that does not fit', 10, 0, false))
 })
 
-test('live: a tab, then a timeline (age │ what), running agents first, the feed newest first; nothing to list or short → []', () => {
-  const feed = [{ at: 0, kind: 'read' as const, text: 'deck.tsx' }, { at: 60_000, kind: 'edit' as const, text: 'deck-core.ts', tone: 'good' as const }]
-  const ls = live({ feed, agents: [agent('a')], running: true }, 40, 10, 0, 120_000).map(l => l.map(s => s.t).join(''))
-  expect(ls[0]).toContain('● live')
-  expect(ls[0]).toContain('last 10')
-  expect(ls[1]).toMatch(/^  now │ ⌁ /)
-  expect(ls[2]).toMatch(/^ +1m │ ✎ deck-core\.ts/)
-  expect(ls[3]).toMatch(/^ +2m │ ≡ deck\.tsx/)
-  expect(ls).toHaveLength(4)
-  for (const l of ls) expect([...l].length).toBeLessThanOrEqual(40)
-  expect(live({ feed, running: true }, 40, 2, 0, 0).length).toBe(2)
-  expect(live({ feed, running: true }, 40, 1, 0, 0)).toEqual([])
-  expect(live({ feed: [], running: true }, 40, 10, 0, 0)).toEqual([])
-})
-
-test('live: caps at 10 rows including running agents, newest first', () => {
-  const feed = Array.from({ length: 12 }, (_, i) => ({ at: i * 1000, kind: 'read' as const, text: `f${i}` }))
-  const ls = live({ feed, running: true }, 40, 30, 0, 60_000).map(l => l.map(s => s.t).join(''))
-  expect(ls).toHaveLength(11)
-  expect(ls[1]).toContain('f11')
-  expect(ls[10]).toContain('f2')
-  const withAgents = live({ feed, agents: [agent('a'), agent('b')], running: true }, 40, 30, 0, 60_000).map(l => l.map(s => s.t).join(''))
-  expect(withAgents).toHaveLength(11)
-  expect(withAgents.filter(l => l.includes('now'))).toHaveLength(2)
-  expect(withAgents[10]).toContain('f4')
-})
-
-test('bottomStack: exactly free rows; drops strip, then pipe, then the oldest live rows', () => {
+test('bottomStack: exactly free rows; drops strip, then pipe', () => {
   const L = (t: string): Line => [{ t }]
-  const parts = { pipe: [L('P')], strip: [L('S1'), L('S2')], live: [L('tab'), ...Array.from({ length: 10 }, (_, i) => L('r' + i))] }
+  const parts = { pipe: [L('P')], strip: [L('S1'), L('S2')] }
   const flat = (r: Line[]) => r.map(l => l.map(s => s.t).join(''))
   for (const free of [2, 6, 12, 20]) expect(bottomStack(parts, free)).toHaveLength(free)
   expect(bottomStack(parts, 0)).toEqual([])
-  const full = flat(bottomStack(parts, 20))
-  expect(full.slice(0, 5)).toEqual(['', '', '', '', ''])
-  expect(full.slice(5)).toEqual(['P', 'S1', 'S2', '', 'tab', ...Array.from({ length: 10 }, (_, i) => 'r' + i)])
-  const s12 = flat(bottomStack(parts, 12))
-  expect(s12).not.toContain('P')
-  expect(s12).not.toContain('S1')
-  expect(s12.at(-1)).toBe('r9')
-  expect(flat(bottomStack(parts, 6))).toEqual(['tab', 'r0', 'r1', 'r2', 'r3', 'r4'])
-  expect(flat(bottomStack(parts, 2))).toEqual(['tab', 'r0'])
-  expect(flat(bottomStack(parts, 1))).toEqual(['tab'])
-  expect(flat(bottomStack({ ...parts, live: [] }, 4))).toEqual(['', 'P', 'S1', 'S2'])
+  expect(flat(bottomStack(parts, 20))).toEqual([...Array.from({ length: 17 }, () => ''), 'P', 'S1', 'S2'])
+  expect(flat(bottomStack(parts, 4))).toEqual(['', 'P', 'S1', 'S2'])
+  expect(flat(bottomStack(parts, 2))).toEqual(['', 'P'])
+  expect(flat(bottomStack(parts, 1))).toEqual(['P'])
+  expect(flat(bottomStack({ ...parts, strip: [] }, 4))).toEqual(['', '', '', 'P'])
 })
 
 test('deck: fits 24, 40 and 80 columns with 0 or 2 agents; empty sections are absent; no checks section', () => {
@@ -354,7 +292,7 @@ test('delegated sums every sub-agent step even after old cards are dropped', () 
 test('tab layout: lower-case filled title tabs with a rule; the light sweeps only while running', () => {
   const secs = deck(data({ agents: [agent('a')] }), 44, 7, 3.6e6)
   const on = layout(secs, 46, 7, true).map(l => l.map(s => s.t).join(''))
-  expect(on.some(l => l.startsWith(' ◇ focus  ─'))).toBe(true)
+  expect(on.some(l => l.startsWith(' ◷ session  ─'))).toBe(true)
   expect(on.some(l => l.startsWith(' ⌁ agents  1 running · 12k total ─'))).toBe(true)
   expect(on.some(l => l.includes('/helm:'))).toBe(false)
   for (const l of on) expect([...l].length).toBeLessThanOrEqual(46)
@@ -494,17 +432,6 @@ test('turns: no turns section; the header shows the lean level next to effort', 
   expect(head()).not.toContain('lean')
 })
 
-test('brailleLine: exact cells for flat, rising, drop, multi-row, partial and clamped', () => {
-  expect(brailleLine([50, 50, 50, 50], 2, 1)).toEqual(['⠒⠒'])
-  expect(brailleLine([0, 100], 1, 1)).toEqual(['⡜'])
-  expect(brailleLine([100, 0], 1, 1)).toEqual(['⢣']) // compaction / reset drop
-  expect(brailleLine([0, 100], 1, 2)).toEqual(['⢸', '⡇'])
-  expect(brailleLine([0, 100], 2, 1)).toEqual([' ⡜']) // newest at the right edge
-  expect(brailleLine([], 2, 1)).toEqual(['  '])
-  expect(brailleLine([150, 150], 1, 1)).toEqual(['⠉']) // clamped to max
-  expect(brailleLine([0, 10, 20, 30, 40, 50, 60, 70, 80, 90], 3, 1)).toEqual(['⠔⠒⠊']) // last 2·w only
-})
-
 test('series: context per turn, capped', () => {
   let c: number[] = []
   for (let i = 0; i < 130; i++) c = addCtx(c, i % 100)
@@ -535,57 +462,23 @@ test('series: 5h per minute, resets with its window', () => {
   expect(k.fiveSeries.length).toBe(3)
 })
 
-test('usage: context bar without a trail, and the 5h braille chart', () => {
-  const ser = { ctxSeries: [20, 30, 45, 59], fiveSeries: Array.from({ length: 30 }, (_, i) => ({ at: i * 60_000, pct: Math.round((i * 42) / 29) })) }
-  const rows = (w: number, x = {}) => deck(data({ ...ser, ...x }), w, 0, 3.6e6).find(s => s.id === 'usage')!.body.map(l => l.map(s => s.t).join(''))
-  const B = /[⠁-⣿]/
-  const u = rows(46)
-  expect(u[0]).toMatch(/^context .*59%/)
-  expect(u[0]).not.toMatch(B)
-  expect(u[1]).toMatch(/^5h .*▰.*42% +↻/)
-  expect(u.slice(2, 5).every(r => r.length === 46 && B.test(r))).toBe(true)
-  expect(u.length).toBeLessThanOrEqual(9)
-  expect(rows(46, { limits: [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }, { kind: 'seven_day', percentUsed: 23, resetsAt: 5 * 3600 }] }).length).toBeLessThanOrEqual(8)
-  for (const r of u) expect([...r].length).toBeLessThanOrEqual(46)
-  expect(rows(46, { limits: [{ kind: 'five_hour', percentUsed: 42 }] })[1]).not.toContain('↻')
-  // narrow panes: the context bar keeps its 4-cell floor (the trail yields), and the value is not clipped away
-  for (let w = 12; w <= 16; w++) {
-    const c = rows(w)[0]!
-    expect([...c].length).toBeLessThanOrEqual(w)
-    expect([...c].filter(ch => ch === '▰' || ch === '▱').length).toBeGreaterThanOrEqual(4)
-    if (w >= 13) expect(c).toContain('59%')
+test('session: a context bar and a 5h bar at 24, 40 and 80 columns, never braille, even with a long 5h series', () => {
+  const txt = (l: Line) => l.map(s => s.t).join('')
+  const lim = [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }]
+  const fiveSeries = Array.from({ length: 200 }, (_, i) => ({ at: i * 60_000, pct: 4 + (i % 40) }))
+  for (const w of [24, 40, 80]) {
+    const lines = deck(data({ limits: lim, fiveSeries, ctxSeries: [20, 30, 45, 59] }), w, 0, 3.6e6).find(s => s.id === 'session')!.body
+    const ctx = lines.find(l => ['context', 'ctx'].includes(l[0]?.t.trim() ?? ''))!
+    expect(ctx.some(s => /[▰▱]/.test(s.t))).toBe(true)
+    expect(txt(ctx)).toContain('59%')
+    const five = lines.find(l => l[0]?.t.trim() === '5h')!
+    expect(five.some(s => /[▰▱]/.test(s.t))).toBe(true)
+    expect(txt(five)).toContain('42%')
+    for (const l of lines) {
+      expect(/[⠀-⣿]/.test(txt(l))).toBe(false)
+      expect([...txt(l)].length).toBeLessThanOrEqual(w)
+    }
   }
-  const n = rows(32)
-  expect(n[1]).toMatch(/^5h .*▰.*42%/)
-  // two chart rows at narrow widths, scaled to the series so both have a line
-  expect(n.slice(2, 4).every(r => r.length === 32 && B.test(r))).toBe(true)
-  for (const r of n) expect([...r].length).toBeLessThanOrEqual(32)
-  // fewer than 2 samples: plain meters, no braille
-  const few = rows(46, { ctxSeries: [59], fiveSeries: [{ at: 0, pct: 42 }] })
-  expect(few.some(r => B.test(r))).toBe(false)
-  expect(few.some(r => /^5h .*42%/.test(r))).toBe(true)
-  // under half an hour of 5h samples: the meter only, no chart
-  const early = rows(46, { fiveSeries: ser.fiveSeries.slice(0, 29) })
-  expect(early.some(r => /^5h .*▰.*42%/.test(r))).toBe(true)
-  expect(early.slice(1).some(r => B.test(r))).toBe(false)
-  // a long but flat series (9% for 40 minutes): the meter only, and no row of only spaces
-  const flat = rows(46, { limits: [{ kind: 'five_hour', percentUsed: 9, resetsAt: 3 * 3600 }, { kind: 'seven_day', percentUsed: 8, resetsAt: 5 * 3600 }], fiveSeries: Array.from({ length: 40 }, (_, i) => ({ at: i * 60_000, pct: 9 })) })
-  expect(flat.some(r => /^5h .*▰.*9%/.test(r))).toBe(true)
-  expect(flat.some(r => B.test(r))).toBe(false)
-  expect(flat.every(r => r.trim() !== '')).toBe(true)
-  // no 5h limit (API key): no 5h block
-  expect(rows(46, { limits: [] }).some(r => r.startsWith('5h'))).toBe(false)
-})
-
-test('usage: the 5h bar stays when the chart shows, and the chart is scaled to its own range', () => {
-  const lim = [{ kind: 'five_hour', percentUsed: 13, resetsAt: 4 * 3600 }, { kind: 'seven_day', percentUsed: 8, resetsAt: 5 * 3600 }]
-  const rows = (n: number, w = 46) => deck(data({ limits: lim, fiveSeries: Array.from({ length: n }, (_, i) => ({ at: i * 60_000, pct: 4 + Math.round((i * 9) / Math.max(1, n - 1)) })) }), w, 0, 3.6e6).find(s => s.id === 'usage')!.body.map(l => l.map(s => s.t).join(''))
-  const r = rows(40)
-  expect(r.some(x => /^5h .*▰.*13%/.test(x))).toBe(true)
-  expect(r.every(x => x.trim() !== '')).toBe(true)
-  expect(r.filter(x => /[⠁-⣿]/.test(x)).length).toBeGreaterThanOrEqual(2)
-  expect(rows(40, 32).every(x => x.trim() !== '')).toBe(true)
-  expect(rows(1).some(x => /[⠁-⣿]/.test(x))).toBe(false)
 })
 
 test('pipeline: one centred pill per phase, idle is dim and still, short or narrow draws nothing', () => {
@@ -618,15 +511,6 @@ test('keepLimits: a kind missing from an update is kept until its reset passes',
   expect(keepLimits([five], [], 11_000_000)).toEqual([])
   const week = { kind: 'seven_day', percentUsed: 8 }
   expect(keepLimits([five, week], [{ kind: 'five_hour', percentUsed: 50 }], 0)).toEqual([{ kind: 'five_hour', percentUsed: 50 }, week])
-})
-
-test('usage: the 5h meter shows at narrow and wide widths, with and without a chart', () => {
-  const lim = [{ kind: 'five_hour', percentUsed: 13, resetsAt: 4 * 3600 }]
-  const fiveSeries = Array.from({ length: FIVE_CHART_MIN }, (_, i) => ({ at: i * 60_000, pct: 4 + Math.round((i * (FIVE_CHART_SPREAD + 2)) / (FIVE_CHART_MIN - 1)) }))
-  for (const w of [32, 60]) for (const fs of [[], fiveSeries]) {
-    const r = deck(data({ limits: lim, fiveSeries: fs }), w, 0, 3.6e6).find(s => s.id === 'usage')!.body.map(l => l.map(s => s.t).join(''))
-    expect(r.some(x => x.startsWith('5h') && /[▰▱]/.test(x))).toBe(true)
-  }
 })
 
 const sg = (x: Partial<DeckData> = {}) => data({ task: undefined, changes: undefined, feed: [], running: false, ...x })
@@ -683,12 +567,12 @@ test('skills: command names and the history list', () => {
   expect(addSkill(l, { name: 's5', at: 9, via: 'tool' }).map(s => s.name)).toEqual(['s2', 's3', 's4', 's5'])
 })
 
-test('deck: skills section sits between focus and usage and fits', () => {
+test('deck: skills section sits between session and agents and fits', () => {
   for (const w of [32, 60]) {
-    const on = deck(data({ running: true, skillsSince: 10, skills: [{ name: 'superpowers:verification-before-completion', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
+    const on = deck(data({ running: true, skillsSince: 10, agents: [agent('a')], skills: [{ name: 'superpowers:verification-before-completion', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
     const ids = on.map(x => x.id)
-    expect(ids.indexOf('skills')).toBe(ids.indexOf('focus') + 1)
-    expect(ids.indexOf('usage')).toBe(ids.indexOf('skills') + 1)
+    expect(ids.indexOf('skills')).toBe(ids.indexOf('session') + 1)
+    expect(ids.indexOf('agents')).toBe(ids.indexOf('skills') + 1)
     const sk = on.find(x => x.id === 'skills')!
     expect(sk.tone).toBe('claude')
     expect(sk.body[0]!.map(s => s.t).join('')).toContain('▸ superpowers:systematic-debugg')
@@ -706,9 +590,9 @@ test('suggestSkill: a failing test from before taskAt does not trigger debugging
   expect(suggestSkill(sg({ feed: [T(1, 'bad')], taskAt: 100 }), NOW)).toBeUndefined()
 })
 
-test('deck: with skills, usage and agents sections still show at w=60', () => {
+test('deck: with skills, session and agents sections still show at w=60', () => {
   const ids = deck(data({ skills: [{ name: 'helm:prompt', at: 5, via: 'tool' }], agents: [agent('a')] }), 60, 0, NOW).map(x => x.id)
-  expect(ids).toContain('usage')
+  expect(ids).toContain('session')
   expect(ids).toContain('agents')
   expect(ids).toContain('skills')
 })
@@ -726,8 +610,8 @@ test('agents: shown rows plus the remainder equal the header total', () => {
   expect(deck(data({ agents: ag, delegated: 500_000 }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.meta).toBe('500k total')
 })
 
-test('usage tail: agents item only when delegated > 0', () => {
-  const tail = (x: object, w = 60) => txtOf(deck(data({ tokens: { input: 5000, output: 2000, cacheRead: 0, cacheWrite: 0 }, ...x }), w, 0, 3.6e6).find(s => s.id === 'usage')!.body.at(-1)!)
+test('session tail: agents item only when delegated > 0', () => {
+  const tail = (x: object, w = 60) => txtOf(deck(data({ tokens: { input: 5000, output: 2000, cacheRead: 0, cacheWrite: 0 }, ...x }), w, 0, 3.6e6).find(s => s.id === 'session')!.body.at(-1)!)
   expect(tail({ delegated: 201_000 })).toContain('⌁ 201k agents')
   expect(tail({ delegated: 201_000 }, 24)).toContain('⌁201k')
   expect(tail({ delegated: 201_000 }, 24)).not.toContain('agents')
@@ -874,4 +758,37 @@ test('anchorTask: text re-anchors drift, a title alone only names, a title is at
   expect(anchorTask(s0, '', '', 9)).toBe(s0)
   expect(anchorTask({ ...s0, judge: { verdict: 'fresh' as const, why: 'x', turn: 1 } }, 'new text', undefined, 9).judge).toBe(undefined)
   expect(titleOf('x'.repeat(60))).toBe('x'.repeat(40))
+})
+
+test('session: no title, drifting word or start-fresh line, whatever the title says', () => {
+  const rows = deck(data({ title: 'Add GDScript support', drift: drift(59, 0.9, 12) }), 46, 0, 3.6e6).find(s => s.id === 'session')!.body.map(l => l.map(s => s.t).join(''))
+  for (const r of rows) for (const x of ['Add GDScript support', 'Drifting', 'Start fresh', '→']) expect(r).not.toContain(x)
+})
+
+test('deck: section ids run head, session, skills, agents, todo; no focus, usage or live sections', () => {
+  const ids = deck(data({ running: true, skillsSince: 10, skills: [{ name: 'helm:prompt', at: 20, via: 'tool' }], agents: [agent('a')], todos: five(1) }), 60, 0, 3.6e6).map(x => x.id)
+  expect(ids).toEqual(['head', 'session', 'skills', 'agents', 'todo'])
+  for (const x of ['focus', 'usage', 'live']) expect(ids).not.toContain(x)
+})
+
+test('agents: project cards show with no workers, a created row, and the meta counts them', () => {
+  const cards = [{ name: 'bench', model: 'haiku-5-5', effort: 'low', owns: [] }, { name: 'plugin-dev', model: 'sonnet-5-5', owns: ['hooks/deck.tsx'] }]
+  const ag = deck(data({ projectAgents: cards }), 60, 0, 3.6e6).find(s => s.id === 'agents')!
+  expect(ag.meta).toBe('2 created')
+  const rows = ag.body.map(l => l.map(s => s.t).join(''))
+  expect(rows).toContain('created')
+  expect(rows.some(r => r.startsWith('○ bench'))).toBe(true)
+  expect(rows.some(r => r.startsWith('○ plugin-dev'))).toBe(true)
+})
+
+test('agents: a card named like a worker type shows ✔ when the worker ended, ▸ while it runs', () => {
+  const card = [{ name: 'bench', owns: [] }]
+  const mark = (x: object) => deck(data({ agents: [agent('a', { type: 'bench', ...x })], projectAgents: card }), 60, 0, 3.6e6).find(s => s.id === 'agents')!.body.map(l => l.map(s => s.t).join('')).find(r => r.includes('bench') && !r.includes('audit'))
+  expect(mark({ endedAt: 3.6e6 - 1000 })).toMatch(/^✔ bench/)
+  expect(mark({})).toMatch(/^▸ bench/)
+})
+
+test('agents: absent with no workers and no cards', () => {
+  expect(deck(data({ agents: [], projectAgents: [] }), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
+  expect(deck(data(), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
 })

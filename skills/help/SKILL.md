@@ -26,7 +26,7 @@ If no `mattpocock-skills:*` skills are in your skill list, add one line after it
 | `/helm:help` | This guide. |
 
 ## The deck
-The session's health beside the chat: the task, a drift meter (time for a fresh session?), a skills section (the skill running now, a suggested next skill with why, the last three used), context and 5h limit bars with the pace to the limit, tokens, cost, cache hits, the files this session touched, and a live feed of tool calls. It animates only while a turn runs.
+The session's health beside the chat: the task, a session section (drift gauge with its bar and zone word, context meter, 5h and week meters with bars and reset countdowns, cost, tokens, sub-agent tokens), a skills section (the skill running now, a suggested next skill with why, the last three used), an agents section (the workers: running and recent sub agents, each with its own tokens and clock; and, under `created`, the project's agents from `.claude/agents/`), then the todo list when Claude has one, and the pipeline pills and knowledge strip. It animates only while a turn runs.
 
 Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task, falling back to repeated off-task words. At 0.70 it suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 
