@@ -9,12 +9,51 @@ import { TESTING_ID, testingSection } from './testing'
 import { KNOWLEDGE_ID, knowledgeSection, knowledgeSessionEnd, knowledgeSessionStart, refreshKnowledgeGraph } from './knowledge'
 import { TABLES_ID, tablesSection } from './tables'
 import { autoSkillText } from './autoskill'
-import { suggestSkills } from './deck-core'
+import { suggestSkills, type DeckData } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 import { engineMigrateIo, migrateLegacy } from './migrate'
 import { projectRoot } from './root'
 
 const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
+
+export const FALLBACK_HEADER = 'helm standing instructions (prompt.compose was skipped):'
+
+/** composeSeen: prompt.compose ran this session. sentAtCompactions: the compaction count when the fallback was last sent. composeSeen is never cleared in-process: compose may run only once, so a reset could resend on a working setup. */
+let fallback: { composeSeen?: boolean; sentAtCompactions?: number } = {}
+export function resetPromptFallback() { fallback = {} }
+
+type Ctx = Parameters<typeof pipelineSection>[0]
+
+const safe = (run: () => Promise<string | undefined>) => Promise.resolve().then(run).catch(() => '')
+
+/** helm's standing sections in compose order; empty or failing ones are omitted. One row per section. */
+export async function helmSections($: Ctx): Promise<{ id: string; text: string }[]> {
+  const table: [string, () => Promise<string | undefined>][] = [
+    [LEAN_ID, async () => leanText(await readLevel($))],
+    [CALM_ID, async () => calmText(await readCalm($))],
+    [WORKLOAD_ID, () => workloadSection($)],
+    [TESTING_ID, () => testingSection($)],
+    [ADVISOR_ID, () => advisorSection($)],
+    [PIPELINE_ID, () => pipelineSection($)],
+    [KNOWLEDGE_ID, () => knowledgeSection($)],
+    [TABLES_ID, () => tablesSection($)],
+  ]
+  const texts = await Promise.all(table.map(([, run]) => safe(run)))
+  return table.map(([id], i) => ({ id, text: texts[i] ?? '' })).filter(s => s.text)
+}
+
+/**
+ * The sections as submit context, when prompt.compose never ran and a turn has finished; '' otherwise.
+ * If compose starts working after a fallback was sent, the sections already in the transcript can not be removed: accepted (rare).
+ */
+async function fallbackText($: Ctx, d: Pick<DeckData, 'turns' | 'compactions'>): Promise<string> {
+  if (fallback.composeSeen) return ''
+  // only after a finished turn: compose vs submit order is unverified, so turn 1 never risks a duplicate when compose works
+  if (d.turns < 1 || (fallback.sentAtCompactions !== undefined && d.compactions === fallback.sentAtCompactions)) return ''
+  const sections = await helmSections($)
+  fallback.sentAtCompactions = d.compactions
+  return sections.length ? FALLBACK_HEADER + '\n\n' + sections.map(s => s.text).join('\n\n') : ''
+}
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -46,11 +85,12 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     const r = await next(e)
     await knowledgeSessionEnd($).catch(() => {})
-    if (e.reason === 'clear') deckCleared($)
+    if (e.reason === 'clear') { fallback.sentAtCompactions = undefined; deckCleared($) }
     return r
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
+    fallback.sentAtCompactions = undefined
     // first: nothing may write to docs/helm before the legacy store has moved there
     const moved = await (async () => migrateLegacy(engineMigrateIo($), await projectRoot($)))().catch(() => undefined)
     await deckStart($)
@@ -66,38 +106,29 @@ export const register: Register = (on, options) => {
   // Lean mode, calm mode, workload and testing: one session-scope section each appended to the system prompt. Falls through on any error.
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
+    fallback.composeSeen = true
     if (!helmIsOn()) return r
-    const lean = await Promise.resolve(readLevel($)).then(leanText).catch(() => '')
-    const calm = await Promise.resolve(readCalm($)).then(calmText).catch(() => '')
-    const workload = await workloadSection($).catch(() => '')
-    const testing = await testingSection($).catch(() => '')
-    const advisor = await advisorSection($).catch(() => '')
-    const pipeline = await pipelineSection($).catch(() => '')
-    const knowledge = await knowledgeSection($).catch(() => '')
-    const tables = await tablesSection($).catch(() => '')
     const sections = r.sections.filter(s => !HELM_SECTIONS.has(s.id))
-    if (lean) sections.push({ id: LEAN_ID, text: lean, scope: 'session' as const })
-    if (calm) sections.push({ id: CALM_ID, text: calm, scope: 'session' as const })
-    if (workload) sections.push({ id: WORKLOAD_ID, text: workload, scope: 'session' as const })
-    if (testing) sections.push({ id: TESTING_ID, text: testing, scope: 'session' as const })
-    if (advisor) sections.push({ id: ADVISOR_ID, text: advisor, scope: 'session' as const })
-    if (pipeline) sections.push({ id: PIPELINE_ID, text: pipeline, scope: 'session' as const })
-    if (knowledge) sections.push({ id: KNOWLEDGE_ID, text: knowledge, scope: 'session' as const })
-    if (tables) sections.push({ id: TABLES_ID, text: tables, scope: 'session' as const })
+    for (const s of await helmSections($)) sections.push({ ...s, scope: 'session' as const })
     return { sections }
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     await deckPrompt($, e)
-    let text = ''
+    const parts: string[] = []
     try {
       const session = (e as { sessionId?: string }).sessionId ?? (await $.session.cwd().catch(() => 'default')) ?? 'default'
-      text = helmIsOn() ? autoSkillText(suggestSkills(await deckData($), Date.now()), session) : ''
       if (helmIsOn()) {
-        const name = nameTaskText(await deckData($))
-        if (name) text = text ? `${text}\n${name}` : name
+        const d = await deckData($)
+        const text = await fallbackText($, d)
+        if (text) parts.push(text)
+        const hint = autoSkillText(suggestSkills(d, Date.now()), session)
+        if (hint) parts.push(hint)
+        const name = nameTaskText(d)
+        if (name) parts.push(name)
       }
     } catch { /* display only */ }
+    const text = parts.join('\n')
     return next(text ? { ...e, context: [...(e.context ?? []), text] } : e)
   }).catch(($, e, next) => next(e))
 
