@@ -1,1 +1,2 @@
 - Steer Claude Code sessions: see what they cost and when they drift, and start every task from a complete prompt.
+- Steer Claude Code sessions: see what they cost and when they drift, and start every task from a complete prompt. Improve the AI agent workflow and its outcome through better input, lean and focused on what the user needs and wants, so no tokens are wasted on thinking.
