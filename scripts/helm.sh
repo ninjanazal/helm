@@ -126,7 +126,11 @@ install_tokeneconomizer() {
   if at_scope "$TE"; then done_ "TokenEconomizer already installed ($SCOPE)"; return 0; fi
   { [ -d "$TE_DIR/.git" ] || git clone "$TE_SRC" "$TE_DIR"; } \
     && { claude plugin marketplace list 2>/dev/null | grep -qw "$TE_MKT" || claude plugin marketplace add "$TE_DIR"; } && install_plugin "$TE" TokenEconomizer || return 1
-  say "  ${D}TokenEconomizer makes its own judge model calls (extra cost) and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
+  t=$(te_cmd)
+  if [ -z "$t" ]; then miss 'TokenEconomizer facts not turned on: no te launcher found'
+  elif [ "$SCOPE" = user ]; then "$t" --host claude config --global set microskills=on || miss 'TokenEconomizer facts not turned on: run te config set microskills=on'
+  else "$t" --host claude config set microskills=on || miss 'TokenEconomizer facts not turned on: run te config set microskills=on'; fi
+  say "  ${D}TokenEconomizer makes its own judge model calls (extra cost), including micro-skill facts every 3 sessions (te config set microskills=envfacts stops that), and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
 }
 
 # installed_anywhere <id>: 0 when any scope or project has the plugin. A failed listing counts as installed.

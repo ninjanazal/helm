@@ -2,7 +2,9 @@ import { expect, test } from 'claude-code/testing'
 import { LEAN_ID } from './lean'
 import { CALM_ID } from './calm'
 import { TESTING_ID } from './testing'
-import { nameTaskText } from './register'
+import { PIPELINE_ID } from './pipeline'
+import { helmIsOn } from './deck'
+import { FALLBACK_HEADER, helmSections, nameTaskText, resetPromptFallback } from './register'
 
 // Every helm section reads through engine calls it already catches, so a failing engine call can not make a
 // section reject; the `.catch(() => '')` per section in register.tsx guards a bug inside a section, which tests can not reach.
@@ -37,4 +39,100 @@ test('nameTaskText: nudges only while a task has no title', () => {
   expect(nameTaskText({ task: 'x' })).toContain('Name this task')
   expect(nameTaskText({ task: 'x', title: 'Fix login' })).toBe('')
   expect(nameTaskText({})).toBe('')
+})
+
+// prompt.submit fallback: helm's sections ride on the submit context when prompt.compose never ran.
+type Case = Parameters<Parameters<typeof test>[1]>[0]
+type OnFn = Parameters<Parameters<typeof test>[1]>[1]
+const composeEvent = { promptModel: 'opus-5-5', outputStyle: null, tools: [], traits: [], surfaces: [], sections: [] } as never
+const deckTool = ($: Case, action: string) => $.tool.call({ tool: 'mcp__helm__deck', action } as never)
+
+/** Fresh fallback and deck state (no turns or compactions left by an earlier test), helm on, engine calls stubbed. */
+async function setup($: Case, on: OnFn) {
+  resetPromptFallback()
+  on('prompt.compose', (_, e) => ({ sections: (e as { sections: unknown[] }).sections }) as never)
+  on('prompt.submit', (_, e) => e)
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('session.compact', (_, e) => e as never)
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('clock.every', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('turn.complete', (_, e) => e as never)
+  on('session.usage', () => ({ value: {} }) as never)
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('fs.read', () => { throw new Error('boom') })
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  await deckTool($, 'reset')
+}
+const compose = ($: Case) => $.prompt.compose(composeEvent)
+const turn = ($: Case) => $.turn.complete({ text: 'ok', answer: 'ok' } as never)
+const submit = async ($: Case) => ((await $.prompt.submit({ text: 'hi' } as never)) as { context?: string[] }).context?.join('\n') ?? ''
+const hasFallback = async ($: Case) => (await submit($)).includes(FALLBACK_HEADER)
+
+test('prompt.submit fallback: not sent once prompt.compose has run', async ($, on) => {
+  await setup($, on)
+  await compose($)
+  await turn($)
+  const pipeline = (await helmSections($)).find(s => s.id === PIPELINE_ID)
+  expect(pipeline).toBeDefined()
+  const context = await submit($)
+  expect(context).not.toContain(FALLBACK_HEADER)
+  expect(context).not.toContain(pipeline!.text)
+})
+
+test('prompt.submit fallback: sent once with the pipeline section when compose never ran', async ($, on) => {
+  await setup($, on)
+  await turn($)
+  const pipeline = (await helmSections($)).find(s => s.id === PIPELINE_ID)
+  expect(pipeline).toBeDefined()
+  const first = await submit($)
+  expect(first).toContain(FALLBACK_HEADER)
+  expect(first).toContain(pipeline!.text)
+  expect(await hasFallback($)).toBe(false)
+})
+
+test('prompt.submit fallback: sent again after a compaction', async ($, on) => {
+  await setup($, on)
+  await turn($)
+  expect(await hasFallback($)).toBe(true)
+  expect(await hasFallback($)).toBe(false)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'x', toolUses: [] }] } as never)
+  expect(await hasFallback($)).toBe(true)
+})
+
+test('prompt.submit fallback: sent again after /clear', async ($, on) => {
+  await setup($, on)
+  await turn($)
+  expect(await hasFallback($)).toBe(true)
+  expect(await hasFallback($)).toBe(false)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
+  await turn($)
+  expect(await hasFallback($)).toBe(true)
+})
+
+test('fallback: compose seen survives /clear and session.start', async ($, on) => {
+  on('session.start', (_, e) => e as never)
+  await setup($, on)
+  await compose($)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
+  await $.session.start({ cwd: '/proj' } as never)
+  await turn($)
+  expect(await hasFallback($)).toBe(false)
+})
+
+test('prompt.submit fallback: not sent while helm is off', async ($, on) => {
+  await setup($, on)
+  const wasOn = helmIsOn()
+  await deckTool($, 'off')
+  await turn($)
+  try { expect(await hasFallback($)).toBe(false) }
+  finally { await deckTool($, wasOn ? 'on' : 'off') }
+})
+
+test('prompt.submit fallback: waits for a completed turn', async ($, on) => {
+  await setup($, on)
+  expect(await hasFallback($)).toBe(false)
+  await turn($)
+  expect(await hasFallback($)).toBe(true)
 })
