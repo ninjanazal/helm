@@ -147,6 +147,15 @@ printf '[{"id":"%s","scope":"user"}]\n' "$TE_ID" > "$T/list.json"; reset; rmte
 ! has "$T/calls" 'marketplace remove tokeneconomizer' && ok 'remove: tokeneconomizer marketplace kept while installed elsewhere' || bad 'remove: tokeneconomizer marketplace kept while installed elsewhere'
 rm -f "$T/list.json"; reset; rmte
 has "$T/calls" 'marketplace remove tokeneconomizer' && ok 'remove: tokeneconomizer marketplace dropped when installed nowhere' || bad 'remove: tokeneconomizer marketplace dropped when installed nowhere'
+
+# tokeneconomizer facts
+reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
+f=$(grep -n 'te --host claude config set microskills=on' "$T/calls" | cut -d: -f1); i=$(grep -n "plugin install $TE_ID" "$T/calls" | cut -d: -f1)
+[ -n "$f" ] && [ -n "$i" ] && [ "$f" -gt "$i" ] && ! has "$T/calls" 'config --global' && ok 'setup: tokeneconomizer turns facts on for the project' || bad 'setup: tokeneconomizer turns facts on for the project'
+reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | SCOPE=user PIECES=tokeneconomizer runk setup
+has "$T/calls" 'te --host claude config --global set microskills=on' && ok 'setup: user scope turns tokeneconomizer facts on globally' || bad 'setup: user scope turns tokeneconomizer facts on globally'
+reset; printf '1\n\n' | PIECES=tokeneconomizer runk setup; e=$?
+[ $e -eq 0 ] && has "$T/out" 'facts not turned on' && has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer without a launcher warns and continues' || bad 'setup: tokeneconomizer without a launcher warns and continues'
 reset; sh scripts/helm.sh status > "$T/out" 2>&1
 has "$T/out" 'tokeneconomizer@tokeneconomizer' && ok 'status: lists tokeneconomizer' || bad 'status: lists tokeneconomizer'
 reset; ok_=1; for v in install uninstall; do SCOPE=local sh scripts/helm.sh $v tokeneconomizer < /dev/null > "$T/out" 2>&1; ! has "$T/out" 'unknown piece' || ok_=; done
