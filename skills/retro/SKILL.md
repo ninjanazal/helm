@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Record this session's decisions, dead ends and open questions in helm's knowledge memory, catch up on earlier sessions without a record, and approve vision or direction proposals. Use when the person runs /helm:retro or asks for a retro, a session summary for memory, or to catch up on past sessions.
+description: Record this session's decisions, dead ends and open questions in helm's knowledge memory, catch up on earlier sessions without a record, and approve vision or direction proposals and propose project agents from recurring decisions. Use when the person runs /helm:retro or asks for a retro, a session summary for memory, or to catch up on past sessions.
 ---
 
 Record what this session settled into `docs/helm/`. Memory is judged from the record, so keep each entry short and exact.
@@ -12,4 +12,6 @@ Record what this session settled into `docs/helm/`. Memory is judged from the re
 
 5. After each retro call, print the reply's receipt block (the lines above `retro saved`) verbatim inside a fenced code block, nothing more; lines below it (notices, proposals, catch-up hints) still apply.
 
-Do not write the memory files by hand. Do not approve a proposal without a yes.
+6. Propose project agents (once, after the receipt). Call `mcp__helm__knowledge` `action: "agents"`. If it lists no files, say nothing and stop. Otherwise group the listed files by theme into at most 2 agents. For each, draft the agent file: frontmatter `name` (kebab-case, not an existing agent), `description`, `model: sonnet`, `effort: medium` (`haiku` / `low` if read-only); then a body with a line `Owns: <comma-separated files>`, the constraints from the listed decisions with their why and dates, any dead ends from `docs/helm/sessions/`, and check commands from the Makefile and the test files for those paths. Show each draft in at most 12 lines and ask yes or no for each agent separately. On yes, call `mcp__helm__knowledge` `action: "agent"` with `name` and `body` (the whole file text). On no, call `action: "agent-decline"` with `paths` (the files it would own). Never write `.claude/agents/*` by hand and never overwrite an existing agent; a declined agent returns only when its area gains new decisions.
+
+Do not write the memory files by hand. Do not approve a proposal without a yes. Agents are never written without a yes.

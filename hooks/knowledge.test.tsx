@@ -82,6 +82,49 @@ test('knowledge: session end marks retro pending unless one ran', async () => {
   expect(store['knowledge.retroPending']).toBe('')
 })
 
+test('knowledge: agent rejects a bad name and writes nothing under .claude/agents', async () => {
+  const files: Record<string, string> = {}
+  const $ = fake(files)
+  expect(await knowledgeSet($, { action: 'agent', name: 'Bad_Name', body: '---\nname: Bad_Name\n---\n' })).toMatch(/^Error:/)
+  expect(Object.keys(files).filter(k => k.includes('/.claude/agents/'))).toEqual([])
+})
+
+const decisionsMd = (file = 'hooks/a.ts') => [1, 2, 3].map(i => `- 2026-12-0${i} decide ${i} — why: w${i} — files: ${file} — session: s1`).join('\n') + '\n'
+const agentMd = (name = 'my-agent') => `---\nname: ${name}\ndescription: d\nmodel: sonnet\neffort: medium\n---\nOwns: hooks/a.ts\n`
+
+test('knowledge: agents lists a file with 3 decisions and no owner', async () => {
+  const files: Record<string, string> = { '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
+  expect(await knowledgeSet(fake(files), { action: 'agents' })).toContain('hooks/a.ts — 3 decisions')
+})
+
+test('knowledge: agents hides a file that an agent owns', async () => {
+  const files: Record<string, string> = { '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '', '/p/.claude/agents/x.md': 'Owns: hooks/a.ts\n' }
+  expect(await knowledgeSet(fake(files), { action: 'agents' })).not.toContain('hooks/a.ts — ')
+})
+
+test('knowledge: agents and agent work without a .claude/agents dir', async () => {
+  const files: Record<string, string> = { '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
+  const $ = fake(files)
+  expect(typeof await knowledgeSet($, { action: 'agents' })).toBe('string')
+  expect(await knowledgeSet($, { action: 'agent', name: 'my-agent', body: agentMd() })).toBe('Saved .claude/agents/my-agent.md')
+  expect(files['/p/.claude/agents/my-agent.md']).toBe(agentMd())
+})
+
+test('knowledge: agent does not overwrite an existing agent file', async () => {
+  const files: Record<string, string> = { '/p/.claude/agents/bench.md': 'original\n' }
+  expect(await knowledgeSet(fake(files), { action: 'agent', name: 'bench', body: agentMd('bench') })).toMatch(/^Error:/)
+  expect(files['/p/.claude/agents/bench.md']).toBe('original\n')
+})
+
+test('knowledge: agent-decline at 3 decisions hides the file from agents', async () => {
+  const files: Record<string, string> = { '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
+  const $ = fake(files)
+  expect(await knowledgeSet($, { action: 'agent-decline', paths: ['hooks/a.ts'] })).toBe('Declined 1 file(s).')
+  expect(files['/p/docs/helm/agents-declined.md']).toContain('- hooks/a.ts — declined ')
+  expect(files['/p/docs/helm/agents-declined.md']).toContain(' — decisions 3')
+  expect(await knowledgeSet($, { action: 'agents' })).not.toContain('hooks/a.ts — ')
+})
+
 test('knowledge: status says "no knowledge yet" without a store', async () => {
   const $ = fake({})
   expect(await knowledgeSet($, { action: 'status' })).toBe('no knowledge yet')
@@ -323,8 +366,8 @@ test('knowledge: last access is recorded and shown by status', async () => {
   expect((store['knowledge.last'] as { op: string }).op).toBe('read')
   await knowledgeSet($, { action: 'vision', text: 'v' })
   expect((store['knowledge.last'] as { op: string }).op).toBe('write')
-  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs'])
-  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec'])
+  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs', 'agents'])
+  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec', 'agent', 'agent-decline'])
 })
 
 test('knowledge: stats count csv tables, ignoring dotfiles and other files; 0 when list throws', async () => {

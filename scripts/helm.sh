@@ -2,7 +2,7 @@
 # helm setup script: the make targets call this. Asks where and what when a person is there to answer.
 #   sh scripts/helm.sh help|setup|remove|status|check|bench
 #   non-interactive (used by the old make names): install|uninstall <piece>, update, enable, disable, test, validate
-# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm superpowers mattpocock"  HELM_YES=1
+# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm superpowers mattpocock tokeneconomizer"  HELM_YES=1
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PLUGIN=helm MARKETPLACE=helm GITHUB=ninjanazal/helm
@@ -10,7 +10,12 @@ ID=$PLUGIN@$MARKETPLACE
 SP=superpowers@claude-plugins-official
 MP=mattpocock-skills@claude-plugins-official
 AD=i-have-adhd@i-have-adhd AD_MKT=ayghri/i-have-adhd
-ALL="helm superpowers mattpocock"
+TE=tokeneconomizer@tokeneconomizer TE_MKT=tokeneconomizer TE_SRC=https://github.com/microsoft/TokenEconomizer.git
+TE_DIR=${HELM_TE_DIR:-$HOME/.local/share/helm/TokenEconomizer}
+TE_HOME=${TOKENECONOMIZER_HOME:-$HOME/.tokeneconomizer}
+TE_CC_MIN=300 TE_CC_MAX=329 TE_PY_MIN=10 # supported Claude Code 2.1.<min..max>, Python 3.<min>+
+HELM_PYTHON=${HELM_PYTHON:-python3}
+ALL="helm superpowers mattpocock tokeneconomizer"
 LEGACY=adhd # installed by older helm; remove still cleans it up
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
@@ -52,10 +57,10 @@ piece_state() {
 }
 # piece_id <piece>: the plugin id for a piece.
 piece_id() {
-  case $1 in helm) say "$ID";; superpowers) say "$SP";; mattpocock) say "$MP";; adhd) say "$AD";; esac
+  case $1 in helm) say "$ID";; superpowers) say "$SP";; mattpocock) say "$MP";; tokeneconomizer) say "$TE";; adhd) say "$AD";; esac
 }
 piece_label() {
-  case $1 in helm) say 'helm plugin';; superpowers) say superpowers;; mattpocock) say 'Matt Pocock skills';; adhd) say i-have-adhd;; esac
+  case $1 in helm) say 'helm plugin';; superpowers) say superpowers;; mattpocock) say 'Matt Pocock skills';; tokeneconomizer) say TokenEconomizer;; adhd) say i-have-adhd;; esac
 }
 
 # ask_scope: sets SCOPE unless preset or nobody to ask.
@@ -106,6 +111,24 @@ uninstall_plugin() { has_claude && claude plugin uninstall "$1" --scope "$SCOPE"
 install_superpowers() { install_plugin "$SP" superpowers; }
 install_mattpocock() { install_plugin "$MP" 'Matt Pocock skills'; }
 
+# te_prereqs: 1 (with a reason) when TokenEconomizer cannot run here; warns when claude is outside its tested range.
+te_prereqs() {
+  "$HELM_PYTHON" -c "import sys; sys.exit(sys.version_info < (3, $TE_PY_MIN))" >/dev/null 2>&1 \
+    || { miss "TokenEconomizer skipped: needs Python 3.$TE_PY_MIN or newer ($HELM_PYTHON)"; return 1; }
+  v=$(claude --version 2>/dev/null | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)
+  [ -n "$v" ] || { miss 'TokenEconomizer skipped: claude version unreadable'; return 1; }
+  case $v in 2.1.*) pv=${v#2.1.}; [ "$pv" -ge "$TE_CC_MIN" ] && [ "$pv" -le "$TE_CC_MAX" ] && return 0;; esac
+  say "${Y}○${R} Claude Code $v is outside TokenEconomizer's supported 2.1.$TE_CC_MIN to 2.1.$TE_CC_MAX"
+}
+install_tokeneconomizer() {
+  need_claude
+  te_prereqs || return 0
+  if at_scope "$TE"; then done_ "TokenEconomizer already installed ($SCOPE)"; return 0; fi
+  { [ -d "$TE_DIR/.git" ] || git clone "$TE_SRC" "$TE_DIR"; } \
+    && { claude plugin marketplace list 2>/dev/null | grep -qw "$TE_MKT" || claude plugin marketplace add "$TE_DIR"; } && install_plugin "$TE" TokenEconomizer || return 1
+  say "  ${D}TokenEconomizer makes its own judge model calls (extra cost) and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
+}
+
 # installed_anywhere <id>: 0 when any scope or project has the plugin. A failed listing counts as installed.
 installed_anywhere() {
   has_claude || return 1
@@ -131,6 +154,28 @@ uninstall_helm() {
 }
 uninstall_superpowers() { uninstall_plugin "$SP" superpowers; }
 uninstall_mattpocock() { uninstall_plugin "$MP" 'Matt Pocock skills'; }
+# te_cmd: the first executable te launcher (nothing when there is none).
+te_cmd() { for f in "$TE_HOME/bin/te" "$TE_DIR/plugin/scripts/te"; do [ -x "$f" ] && { say "$f"; return 0; }; done; return 0; }
+uninstall_tokeneconomizer() {
+  t=$(te_cmd)
+  if [ -n "$t" ]; then "$t" --host claude toolprune restore || miss 'TokenEconomizer restore failed (see above)'
+  else miss 'TokenEconomizer restore skipped: no te launcher found'; fi
+  if ! command -v jq >/dev/null 2>&1; then
+    miss 'other projects may still be pruned: run toolprune restore in each (jq not found)'
+  elif [ -d "$TE_HOME" ]; then
+    t=${t:-$TE_DIR/plugin/scripts/te}
+    find "$TE_HOME" -name untool_applied.json 2>/dev/null | while read -r f; do
+      jq -r '.by_path // {} | to_entries[] | select(.value | length > 0) | .key' "$f" 2>/dev/null
+    done | sed 's|/\.claude/settings\.local\.json$||' | sort -u | while read -r d; do
+      if [ "$d" = "$(pwd)" ]; then :
+      elif [ -x "$t" ]; then say "  still pruned in $d: run (cd \"$d\" && \"$t\" --host claude toolprune restore)"
+      else say "  still pruned in $d: (launcher not found: run toolprune restore from TokenEconomizer in $d)"; fi
+    done
+  fi
+  uninstall_plugin "$TE" TokenEconomizer
+  drop_marketplace "$TE_MKT" "$TE" TokenEconomizer
+  say "  ~/.tokeneconomizer and $TE_DIR kept."
+}
 uninstall_adhd() { uninstall_plugin "$AD" i-have-adhd; drop_marketplace i-have-adhd "$AD" i-have-adhd; }
 
 # helm already installed: update it; otherwise install it.
@@ -189,7 +234,7 @@ row_miss() { printf '  %s○%s %-36s %s%s%s\n' "$Y" "$R" "$1" "$D" "$2" "$R"; }
 cmd_status() {
   printf '\n  %shelm status%s\n\n' "$B" "$R"
   has_claude || row_miss claude 'not found: install Claude Code'
-  for p in "$ID" "$SP" "$MP" "$AD"; do
+  for p in "$ID" "$SP" "$MP" "$TE" "$AD"; do
     s=$(plugin_scopes "$p"); [ -n "$s" ] && row_ok "$p" "$s" || row_miss "$p" 'not installed · make setup'
   done
   say ''
@@ -222,7 +267,7 @@ cmd_help() {
   [ -t 1 ] && [ -z "$NO_COLOR" ] && [ -n "$TERM" ] && printf '\033[H\033[2J'
   version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
   printf '\n  %s⎈ %shelm%s %sv%s · Claude Code plugin%s\n\n' "$M" "$B" "$R" "$D" "$version" "$R"
-  printf '    %smake setup%s    install / update or remove helm, superpowers, Matt Pocock skills %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
+  printf '    %smake setup%s    install / update or remove helm, superpowers, Matt Pocock skills, TokenEconomizer %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake remove%s   uninstall pieces %s(asks where and what, then confirms)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake status%s   what is installed, and where\n' "$C" "$R"
   printf '    %smake check%s    validate the plugin and run the tests\n' "$C" "$R"
@@ -236,7 +281,7 @@ use_project
 case $verb in
   help|setup|remove|status|check|bench|update|enable|disable|test|validate) "cmd_$verb" ;;
   install|uninstall)
-    case $1 in helm|superpowers|mattpocock) ;; adhd) [ "$verb" = uninstall ] || die "usage: make help  (unknown piece: $1)";; *) die "usage: make help  (unknown piece: $1)";; esac
+    case $1 in helm|superpowers|mattpocock|tokeneconomizer) ;; adhd) [ "$verb" = uninstall ] || die "usage: make help  (unknown piece: $1)";; *) die "usage: make help  (unknown piece: $1)";; esac
     SCOPE=${SCOPE:-local}; "${verb}_$1" ;;
   *) die "unknown: $verb · usage: make help" ;;
 esac

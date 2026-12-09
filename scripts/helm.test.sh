@@ -3,16 +3,16 @@
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
-for c in claude; do
-  printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1 $2" = "plugin list" ] && cat "%s/list$([ "$3" = --json ] && echo .json)" 2>/dev/null\ncase "%s $*" in $STUB_FAIL) exit 1;; esac\nexit 0\n' "$c" "$T" "$T" "$c" > "$T/bin/$c"; chmod +x "$T/bin/$c"
+for c in claude git; do
+  printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1 $2" = "plugin list" ] && cat "%s/list$([ "$3" = --json ] && echo .json)" 2>/dev/null\n[ "%s $1" = "claude --version" ] && echo "${STUB_VERSION-2.1.310} (Claude Code)"\n[ "$1 $2 $3" = "plugin marketplace list" ] && cat "%s/mlist" 2>/dev/null\n[ "%s $1" = "git clone" ] && ! case "%s $*" in $STUB_FAIL) true;; *) false;; esac && mkdir -p "$3/.git"\ncase "%s $*" in $STUB_FAIL) exit 1;; esac\nexit 0\n' "$c" "$T" "$T" "$c" "$T" "$c" "$c" "$c" "$c" > "$T/bin/$c"; chmod +x "$T/bin/$c"
 done
-export PATH="$T/bin:$PATH" NO_COLOR=1 HELM_IN_TEST=1
-unset SCOPE FROM PIECES HELM_YES STUB_FAIL
+export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_IN_TEST=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
+unset SCOPE FROM PIECES HELM_YES STUB_FAIL STUB_VERSION
 fails=0; n=0
 ok()   { n=$((n+1)); printf 'ok   %s\n' "$1"; }
 bad()  { n=$((n+1)); fails=$((fails+1)); printf 'FAIL %s\n' "$1"; [ -f "$T/out" ] && sed 's/^/     | /' "$T/out"; }
 has()  { grep -q -- "$2" "$1"; }
-reset() { : > "$T/calls"; : > "$T/out"; }
+reset() { : > "$T/calls"; : > "$T/out"; rm -rf "$T/tedir" "$T/tehome"; }
 run()  { reset; HELM_INTERACTIVE=1 sh scripts/helm.sh "$@" > "$T/out" 2>&1; }
 
 printf '1\n\n' | run setup
@@ -86,6 +86,71 @@ reset; SCOPE=local sh scripts/helm.sh install atlas < /dev/null > "$T/out" 2>&1;
 [ $e -eq 1 ] && has "$T/out" 'unknown piece: atlas' && [ ! -s "$T/calls" ] && ok 'install atlas: no longer a piece' || bad 'install atlas: no longer a piece'
 reset; YES=1 sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -eq 1 ] && ! has "$T/calls" uninstall && ok 'remove: a stray YES does not skip asking' || bad 'remove: a stray YES does not skip asking'
+
+# tokeneconomizer piece
+TE_ID=tokeneconomizer@tokeneconomizer
+printf '1\n\n' | run setup
+c=$(grep -n 'git clone https://github.com/microsoft/TokenEconomizer.git '"$T"'/tedir' "$T/calls" | cut -d: -f1); m=$(grep -n "plugin marketplace add $T/tedir" "$T/calls" | cut -d: -f1); i=$(grep -n "plugin install $TE_ID --scope local" "$T/calls" | cut -d: -f1)
+[ -n "$c" ] && [ -n "$m" ] && [ -n "$i" ] && [ "$c" -lt "$m" ] && [ "$m" -lt "$i" ] && ok 'setup: defaults install tokeneconomizer too' || bad 'setup: defaults install tokeneconomizer too'
+printf '1\n\n' | HELM_PYTHON=false run setup; e=$?
+! has "$T/calls" 'git clone' && ! has "$T/calls" "install $TE_ID" && has "$T/out" 'TokenEconomizer skipped' && [ $e -eq 0 ] && has "$T/calls" 'plugin install helm' && ok 'setup: python too old skips tokeneconomizer' || bad 'setup: python too old skips tokeneconomizer'
+printf '1\n\n' | STUB_VERSION= run setup; e=$?
+! has "$T/calls" 'git clone' && has "$T/out" 'TokenEconomizer skipped' && has "$T/out" unreadable && [ $e -eq 0 ] && ok 'setup: unreadable claude version skips tokeneconomizer' || bad 'setup: unreadable claude version skips tokeneconomizer'
+for v in 2.1.337 2.1.330 2.1.299 2.2.0; do
+  printf '1\n\n' | STUB_VERSION=$v run setup; e=$?
+  has "$T/out" outside && has "$T/out" 2.1.300 && has "$T/calls" "install $TE_ID" && [ $e -eq 0 ] && ok "setup: out-of-range claude warns and installs ($v)" || bad "setup: out-of-range claude warns and installs ($v)"
+done
+for v in 2.1.300 2.1.329; do
+  printf '1\n\n' | STUB_VERSION=$v run setup; e=$?
+  has "$T/calls" "install $TE_ID" && ! has "$T/out" outside && [ $e -eq 0 ] && ok "setup: in-range claude installs without a warning ($v)" || bad "setup: in-range claude installs without a warning ($v)"
+done
+printf '[{"id":"%s","scope":"local","projectPath":"%s"}]\n' "$TE_ID" "$(pwd)" > "$T/list.json"
+printf '1\n\n' | run setup
+! has "$T/calls" 'git clone' && ! has "$T/calls" 'marketplace add' && ! has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer already installed is a no-op' || bad 'setup: tokeneconomizer already installed is a no-op'
+rm -f "$T/list.json"
+reset; mkdir -p "$T/tedir/.git"; printf '1\n\n' | HELM_INTERACTIVE=1 sh scripts/helm.sh setup > "$T/out" 2>&1
+! has "$T/calls" 'git clone' && has "$T/calls" "marketplace add $T/tedir" && ok 'setup: existing clone is reused' || bad 'setup: existing clone is reused'
+printf '1\n\n' | STUB_FAIL='git clone*' run setup; e=$?
+[ $e -ne 0 ] && has "$T/out" failed && has "$T/calls" 'plugin install helm' && ok 'setup: tokeneconomizer clone failure is reported' || bad 'setup: tokeneconomizer clone failure is reported'
+printf '1\n\n' | STUB_FAIL='claude plugin marketplace add*' run setup; e=$?
+[ $e -ne 0 ] && has "$T/out" tokeneconomizer && has "$T/out" failed && has "$T/calls" 'install helm' && ! has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer marketplace add failure is reported' || bad 'setup: tokeneconomizer marketplace add failure is reported'
+printf '1\n\n' | run setup
+has "$T/out" judge && has "$T/out" settings.local.json && ok 'setup: install prints the cost note' || bad 'setup: install prints the cost note'
+
+rm -f "$T/list.json"
+printf 'tokeneconomizer\n' > "$T/mlist"
+printf '1\n\n' | run setup
+rm -f "$T/mlist"
+! has "$T/calls" 'plugin marketplace add' && has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer marketplace already registered is not re-added' || bad 'setup: tokeneconomizer marketplace already registered is not re-added'
+
+# tokeneconomizer remove, status
+mkte() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\necho "te $*" >> "%s/calls"\n' "$T" > "$1"; chmod +x "$1"; }
+rmte() { printf '1\n\ny\n' | PIECES=tokeneconomizer runk remove; }
+runk() { HELM_INTERACTIVE=1 sh scripts/helm.sh "$@" > "$T/out" 2>&1; }
+reset; mkte "$T/tehome/bin/te"; rmte
+r=$(grep -n 'te --host claude toolprune restore' "$T/calls" | cut -d: -f1); u=$(grep -n "plugin uninstall $TE_ID --scope local" "$T/calls" | cut -d: -f1)
+[ -n "$r" ] && [ -n "$u" ] && [ "$r" -lt "$u" ] && has "$T/out" '~/.tokeneconomizer' && ok 'remove: tokeneconomizer restores tools first' || bad 'remove: tokeneconomizer restores tools first'
+reset; mkte "$T/tedir/plugin/scripts/te"; rmte
+has "$T/calls" 'te --host claude toolprune restore' && ok 'remove: tokeneconomizer falls back to the clone launcher' || bad 'remove: tokeneconomizer falls back to the clone launcher'
+reset; rmte
+has "$T/calls" "plugin uninstall $TE_ID" && has "$T/out" 'restore skipped' && ok 'remove: tokeneconomizer without a launcher still uninstalls' || bad 'remove: tokeneconomizer without a launcher still uninstalls'
+if command -v jq >/dev/null 2>&1; then
+  reset; mkte "$T/tehome/bin/te"; mkdir -p "$T/tehome/x"
+  printf '{"by_path":{"/p/other/.claude/settings.local.json":["Foo"],"/p/empty/.claude/settings.local.json":[]}}\n' > "$T/tehome/x/untool_applied.json"; rmte
+  has "$T/out" "\"$T/tehome/bin/te\" --host claude toolprune restore" && has "$T/out" '/p/other' && ! has "$T/out" '/p/empty' && ok 'remove: tokeneconomizer lists other pruned projects' || bad 'remove: tokeneconomizer lists other pruned projects'
+fi
+reset; mkte "$T/tehome/bin/te"; mkdir -p "$T/nojq"
+for c in sh cat sed find sort grep head tr dirname; do ln -sf "$(command -v $c)" "$T/nojq/$c"; done
+printf '1\n\ny\n' | PATH="$T/nojq:$T/bin" PIECES=tokeneconomizer runk remove
+has "$T/out" 'other projects may still be pruned: run toolprune restore in each (jq not found)' && ok 'remove: tokeneconomizer without jq prints a generic hint' || bad 'remove: tokeneconomizer without jq prints a generic hint'
+printf '[{"id":"%s","scope":"user"}]\n' "$TE_ID" > "$T/list.json"; reset; rmte
+! has "$T/calls" 'marketplace remove tokeneconomizer' && ok 'remove: tokeneconomizer marketplace kept while installed elsewhere' || bad 'remove: tokeneconomizer marketplace kept while installed elsewhere'
+rm -f "$T/list.json"; reset; rmte
+has "$T/calls" 'marketplace remove tokeneconomizer' && ok 'remove: tokeneconomizer marketplace dropped when installed nowhere' || bad 'remove: tokeneconomizer marketplace dropped when installed nowhere'
+reset; sh scripts/helm.sh status > "$T/out" 2>&1
+has "$T/out" 'tokeneconomizer@tokeneconomizer' && ok 'status: lists tokeneconomizer' || bad 'status: lists tokeneconomizer'
+reset; ok_=1; for v in install uninstall; do SCOPE=local sh scripts/helm.sh $v tokeneconomizer < /dev/null > "$T/out" 2>&1; ! has "$T/out" 'unknown piece' || ok_=; done
+[ -n "$ok_" ] && ok 'install/uninstall tokeneconomizer: accepted piece name' || bad 'install/uninstall tokeneconomizer: accepted piece name'
 
 # make level: the targets, and the old names as quiet aliases.
 mk() { reset; make -s --no-print-directory "$@" < /dev/null > "$T/out" 2> "$T/err"; }

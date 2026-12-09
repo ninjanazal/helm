@@ -4,7 +4,7 @@
 
 helm is a Claude Code plugin:
 
-- **Deck pane:** the session's health beside the chat, in tabs. Task: the goal, model and effort, the lean, workload and testing levels, time, turns, branch, the files changed with lines added and removed vs HEAD, and files edited and read. Focus: a drift gauge, the task's goal and what the turn is doing and, once it drifts, a warning that says why. Skills: the skill running now (`▸ name`), a suggested next skill with a short reason (`→ name · why`); every suggested non-helm skill is auto-invoked (marked ⚡), `helm:commit` stays a suggestion for you, and an auto note fires once per skill and reason; and the last three skills used with their age; hidden when empty. Usage: a context meter with a braille trail of recent turns, a 5h meter with its reset countdown, and under it a braille chart scaled to its own range once there is half an hour of movement, a weekly meter, cost, and tokens in and out. Agents: a row per sub agent with its own tokens and clock. Below, a live timeline. Colours follow your theme, light or dark. It animates only while a turn runs.
+- **Deck pane:** the session's health beside the chat, in tabs. Task: the goal, model and effort, the lean, workload and testing levels, time, turns, branch, the files changed with lines added and removed vs HEAD, and files edited and read. Session: the drift gauge with its bar and zone word (on task, drifting, start fresh), the context meter with a bar and compaction marks, the 5h and week meters with bars and reset countdowns, cost, tokens in and out, and sub-agent tokens. Skills: the skill running now (`▸ name`), a suggested next skill with a short reason (`→ name · why`); every suggested non-helm skill is auto-invoked (marked ⚡), `helm:commit` stays a suggestion for you, and an auto note fires once per skill and reason; and the last three skills used with their age; hidden when empty. Agents: the workers (running and recently finished sub agents, each with its own tokens and clock) and, under a `created` label, the project's agents from `.claude/agents/` (name, model·effort, first owned file; a mark shows whether a worker of that type ran this session). The section shows even before any sub agent has run, as long as the project has agents. Then the todo list when Claude has one, and the pipeline pills and knowledge strip. Colours follow your theme, light or dark. It animates only while a turn runs.
 - **`/helm:prompt`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved.
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. `/helm:lean off` turns it off. Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
 - **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. `/helm:calm off` turns it off.
@@ -17,7 +17,7 @@ helm is a Claude Code plugin:
 ## 📦 Install
 
 ```
-make setup     # asks: this project or every project, and which pieces (helm, superpowers, Matt Pocock skills)
+make setup     # asks: this project or every project, and which pieces (helm, superpowers, Matt Pocock skills, TokenEconomizer)
 make remove    # asks the same, confirms, then uninstalls
 make status    # what is installed, and where
 ```
@@ -44,12 +44,12 @@ An old `i-have-adhd` install (its hook needs `node`): `make remove` still remove
 
 ## 🗺️ Knowledge
 
-helm keeps a per-project memory in `docs/helm/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
+helm keeps a per-project memory in `docs/helm/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md`, `agents-declined.md` (declined agent proposals) and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `GLOSSARY.md`.
 
 helm uses the git top level as the project root (outside git, the directory Claude was opened in), so all its data lives in one place: `docs/helm/` is meant to be committed and shared, `.claude/helm/` is personal. On the first session an older knowledge folder under `.claude/helm/` is moved to `docs/helm` automatically, and nested stray `.claude/helm` folders are only reported.
 
 - `/helm:map [topic]` writes one line per top-level area (up to three paths and a note) and rebuilds the graph.
-- `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes.
+- `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes. It also proposes project agents from decisions that recur across sessions, saved to `.claude/agents/` only after you say yes.
 - `/helm:specs` stores your project specifications as one-line specs in `docs/helm/specs.md` or longer docs in `specs/`; they are added only through the command (never injected automatically).
 - Helm also asks for a retro after a commit lands with checks passing, or when context reaches 80%. A session that ends without one leaves "Retro pending" for the next session.
 
@@ -65,7 +65,7 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 ## 🧭 Deck
 
 - `/helm:switch` opens the pane; `/helm:switch on|off` turns helm (the deck and lean mode) on or off for the project; off survives `/clear` and new sessions. Each approved `/helm:prompt` re-anchors the task and resets drift.
-- Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. From 0.50 the Focus tab warns and names the cause; 0.70 suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
+- Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. From 0.50 the Session gauge reads drifting; 0.70 suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 - Every number comes from the engine or git; cost is the engine's own estimate.
 
 ## ⌨️ Commands

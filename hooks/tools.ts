@@ -101,7 +101,8 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
       'Project knowledge graph and memory (docs/helm). action: add (topic, paths, note), remove (topic), stale, status, ' +
       'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
       'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved), ' +
-      'spec (text, name?, body?), unspec (n | name | text), specs (name?).',
+      'spec (text, name?, body?), unspec (n | name | text), specs (name?), ' +
+      'agents (list files that recur across decisions), agent (name, body: save a proposed agent after a yes), agent-decline (paths).',
     inputSchema: {
       type: 'object',
       required: ['action'],
