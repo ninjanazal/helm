@@ -733,12 +733,23 @@ export function isDeckOn(stored: unknown): boolean {
   return stored !== false
 }
 
+/** Feed notes for the legacy move: what moved, what stayed, and why the knowledge store is git-ignored. */
+export function migrateNotes(m: { moved: boolean; reason?: string; kept: string[]; ignored: boolean }): string[] {
+  const out: string[] = []
+  if (m.moved) out.push('helm data moved to .claude/helm')
+  if (m.reason === 'both exist') out.push('docs/helm and .claude/helm/knowledge both exist')
+  else if (m.reason) out.push(`helm move stopped at ${m.reason}`)
+  if (m.moved && m.kept.length) out.push(`kept ${m.kept.join(', ')}`)
+  if (m.ignored) out.push('knowledge is git-ignored here: un-ignore .claude/helm/knowledge')
+  return out
+}
+
 /** Whether a tool call reads or writes the knowledge store (or the glossary), from its name and input. */
 export function knowOp(tool: string, input: Record<string, unknown>): 'read' | 'write' | undefined {
-  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('docs/helm/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
+  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
   if (tool === 'Bash') {
     const c = String(input.command ?? '')
-    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(docs\/helm\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
+    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(\.claude\/helm\/knowledge\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
   }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')

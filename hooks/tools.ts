@@ -98,7 +98,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'knowledge',
     description:
-      'Project knowledge graph and memory (docs/helm). action: add (topic, paths, note), remove (topic), stale, status, ' +
+      'Project knowledge graph and memory (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
       'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
       'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved), ' +
       'spec (text, name?, body?), unspec (n | name | text), specs (name?), ' +
@@ -135,7 +135,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   })
   await $.tool.register({
     name: 'table',
-    description: 'Read CSV tables in docs/helm/tables (read-only). action: list, schema (table), query (table, where, contains, columns, limit)',
+    description: 'Read CSV tables in .claude/helm/knowledge/tables (read-only). action: list, schema (table), query (table, where, contains, columns, limit)',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -153,7 +153,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'set_task',
     description:
-      'Saves the approved prompt as the current task (docs/helm/task.md) and sets the deck task to its goal. ' +
+      'Saves the approved prompt as the current task (.claude/helm/task.md) and sets the deck task to its goal. ' +
       'Call it only after the person approved the prompt.',
     inputSchema: {
       type: 'object',

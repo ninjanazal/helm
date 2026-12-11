@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
-import { COMMIT_RE, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
+import type { Migrated } from './migrate'
+import { COMMIT_RE, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, migrateNotes, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -297,14 +298,14 @@ async function maybeJudge($: EngineInterface) {
 const totalTok = (s: DeckState) => tokenSplit(s.tokens).total
 
 /** One feed note after the legacy move: it moved, it stopped, or both stores exist; and the stray `.claude/helm` folders found. */
-export async function deckMigrated($: EngineInterface, m: { moved: boolean; reason?: string; strays: string[] }) {
-  const text = m.moved ? 'helm data moved to docs/helm' : m.reason === 'both exist' ? 'docs/helm and the old .claude/helm data both exist' : m.reason ? `helm move stopped at ${m.reason}` : ''
+export async function deckMigrated($: EngineInterface, m: Migrated) {
+  const texts = migrateNotes(m)
   const stray = m.strays.length ? `${m.strays.length} stray .claude/helm folder${m.strays.length > 1 ? 's' : ''}` : ''
-  if (!text && !stray) return
+  if (!texts.length && !stray) return
   const now = await $.clock.now()
   await quiet(() => set($, s => {
     let n = s
-    if (text) n = addFeed(n, { kind: 'note', text, tone: 'warn' }, now)
+    for (const text of texts) n = addFeed(n, { kind: 'note', text, tone: 'warn' }, now)
     if (stray) n = addFeed(n, { kind: 'note', text: stray, note: m.strays[0], tone: 'warn' }, now)
     return n
   }))

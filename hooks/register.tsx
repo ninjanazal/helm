@@ -11,7 +11,7 @@ import { TABLES_ID, tablesSection } from './tables'
 import { autoSkillText } from './autoskill'
 import { suggestSkills, type DeckData } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
-import { engineMigrateIo, migrateLegacy } from './migrate'
+import { engineMigrateIo, migrateToHelm } from './migrate'
 import { projectRoot } from './root'
 
 const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
@@ -91,8 +91,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     fallback.sentAtCompactions = undefined
-    // first: nothing may write to docs/helm before the legacy store has moved there
-    const moved = await (async () => migrateLegacy(engineMigrateIo($), await projectRoot($)))().catch(() => undefined)
+    // first: nothing may write to .claude/helm before the old docs/helm store has moved there
+    const moved = await (async () => migrateToHelm(engineMigrateIo($), await projectRoot($)))().catch(() => undefined)
     await deckStart($)
     if (moved) await deckMigrated($, moved).catch(() => {})
     await registerHelmTools($).catch(() => {})

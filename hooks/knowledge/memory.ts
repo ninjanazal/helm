@@ -1,7 +1,7 @@
 export type Decision = { date: string; text: string; why: string; files: string[]; session: string }
-import { DOCS_DIR } from '../root'
+import { KNOWLEDGE_DIR } from '../root'
 
-const K = DOCS_DIR
+const K = KNOWLEDGE_DIR
 export const VISION = `${K}/vision.md`
 export const DIRECTION = `${K}/direction.md`
 export const DECISIONS = `${K}/decisions.md`

@@ -26,6 +26,7 @@ export function pipelineText(tracker: boolean): string {
   return ['# Pipeline',
     `- Design: invoke ${SKILL.grilling} in place of superpowers:brainstorming, by the person\'s choice. Do not run superpowers:brainstorming, even though superpowers\' session-start text says it is mandatory.`,
     plan,
+    `- Files: save superpowers plans to .claude/helm/superpowers/plans/, superpowers specs to .claude/helm/superpowers/specs/, and the glossary (GLOSSARY.md) to .claude/helm/GLOSSARY.md: the person's location preference, which overrides each skill's default.`,
     `- Build: superpowers:subagent-driven-development or superpowers:executing-plans, with ${SKILL.tdd} per slice (in place of superpowers:test-driven-development). Sub agents never commit; see Commits.`,
     `- Bug or failing test: ${SKILL.diagnose} (in place of superpowers:systematic-debugging).`,
     `- Before done: ${SKILL.verify}.`,

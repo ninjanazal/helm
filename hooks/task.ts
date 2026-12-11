@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
-import { DOCS_DIR } from './root'
+import { TASK_FILE } from './root'
 
 /**
- * The current task: the prompt approved with /helm:prompt, saved to docs/helm/task.md. Its `# <goal>` line
+ * The current task: the prompt approved with /helm:prompt, saved to .claude/helm/task.md. Its `# <goal>` line
  * anchors the deck. Everything goes through `Io`, so it is tested without an engine.
  */
 
@@ -11,7 +11,6 @@ export type Io = {
   write(path: string, text: string): Promise<void>
 }
 
-export const TASK_FILE = `${DOCS_DIR}/task.md`
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim()
 
 export async function setTask(io: Io, root: string, prompt: string, goal: string): Promise<void> {

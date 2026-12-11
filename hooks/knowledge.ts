@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { DOCS_DIR, projectRoot } from './root'
+import { GLOSSARY_FILE, KNOWLEDGE_DIR, projectRoot } from './root'
 import { TABLES_DIR } from './tables'
 import { DECISIONS, DIRECTION, SESSIONS_DIR, VISION, appendDecisions, formatDecision, memorySummary, parseDecisions } from './knowledge/memory'
 import type { Decision } from './knowledge/memory'
@@ -13,9 +13,9 @@ import { formatDeclined, formatHot, hotFiles, ownedFiles, parseDeclined, validat
 import { factsFor, matchRepo } from './knowledge/te-facts'
 
 /**
- * Knowledge store in docs/helm/: index.md (committed area notes), vision.md, direction.md, decisions.md,
+ * Knowledge store in .claude/helm/knowledge/: index.md (committed area notes), vision.md, direction.md, decisions.md,
  * sessions/ (committed); graph.json lives in .claude/helm/graph.json (derived, git-ignored). Area notes and decided-in edges are overlaid on the graph at load.
- * The injected section is capped at 2048 bytes. Glossary stays in repo-root GLOSSARY.md. No server, no embeddings.
+ * The injected section is capped at 2048 bytes. Glossary stays in .claude/helm/GLOSSARY.md. No server, no embeddings.
  * Index line: `- <topic>: <path>[, <path>]{0,2} — <note>`.
  */
 
@@ -29,12 +29,11 @@ const PENDING_KEY = 'knowledge.retroPending'
 const SESSION_KEY = 'knowledge.sessionId'
 const RAN_KEY = 'knowledge.retroRan'
 
-export const KNOWLEDGE_DIR = DOCS_DIR
+export { KNOWLEDGE_DIR }
 export const KNOWLEDGE_ID = 'helm:knowledge'
 const INDEX = `${KNOWLEDGE_DIR}/index.md`
 const AGENTS_DIR = '.claude/agents'
 const AGENT_DECLINED = `${KNOWLEDGE_DIR}/agents-declined.md`
-const GLOSSARY = 'GLOSSARY.md'
 const MAX_PATHS = 3
 const MAX_NOTE = 80
 const EXCLUDED = new Set(['docs', 'test', 'tests', 'fixtures', 'bench'])
@@ -361,7 +360,7 @@ async function writeVision($: EngineInterface, root: string, text: string): Prom
 
 async function writeTerm($: EngineInterface, root: string, term: string, def: string): Promise<string> {
   if (!term || !def) return 'Need a term and a definition.'
-  const cur = (await readStrict($, `${root}/${GLOSSARY}`)) ?? `# ${root.split('/').filter(Boolean).pop() ?? 'Glossary'}\n\n## Language\n`
+  const cur = (await readStrict($, `${root}/${GLOSSARY_FILE}`)) ?? `# ${root.split('/').filter(Boolean).pop() ?? 'Glossary'}\n\n## Language\n`
   const head = `**${term}**:`.toLowerCase()
   const lines = cur.replace(/\n+$/, '').split('\n')
   const at = lines.findIndex(l => l.toLowerCase().startsWith(head))
@@ -379,7 +378,7 @@ async function writeTerm($: EngineInterface, root: string, term: string, def: st
     const after = end < lines.length
     lines.splice(end, 0, '', `**${term}**:`, def, ...(after && lines[end]!.trim() !== '' ? [''] : []))
   }
-  await $.fs.write(`${root}/${GLOSSARY}`, lines.join('\n') + '\n')
+  await $.fs.write(`${root}/${GLOSSARY_FILE}`, lines.join('\n') + '\n')
   return `noted: ${term}`
 }
 

@@ -1,13 +1,13 @@
 import type { EngineInterface } from 'claude-code'
-import { DOCS_DIR, projectRoot } from './root'
+import { KNOWLEDGE_DIR, projectRoot } from './root'
 
 /**
- * Helm tables: read-only CSV files in docs/helm/tables/, exposed as a names-and-columns session section
+ * Helm tables: read-only CSV files in .claude/helm/knowledge/tables/, exposed as a names-and-columns session section
  * and the mcp__helm__table tool (list, schema, query). Rows come back exact (tabs/newlines escaped);
  * replies are capped at 8 KB, files at 1 MB (UTF-8 bytes). No writes, no server.
  */
 
-export const TABLES_DIR = `${DOCS_DIR}/tables`
+export const TABLES_DIR = `${KNOWLEDGE_DIR}/tables`
 export const TABLES_ID = 'helm:tables'
 
 const MAX_BYTES = 1_048_576

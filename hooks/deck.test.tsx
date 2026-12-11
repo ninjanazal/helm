@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict, migrateNotes } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -740,23 +740,24 @@ test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
 })
 
 test('kindOf: one kind per call, knowledge is not read', () => {
-  expect(kindOf('Read', { file_path: '/r/docs/helm/knowledge/x.md' })).toBe('know')
+  expect(kindOf('Read', { file_path: '/r/.claude/helm/knowledge/x.md' })).toBe('know')
   expect(kindOf('Read', { file_path: 'a.ts' })).toBe('read')
   expect(kindOf('Grep', {})).toBe('find')
   expect(kindOf('Bash', { command: 'make test' })).toBe('test')
   expect(kindOf('Bash', { command: 'ls' })).toBe('run')
   expect(kindOf('mcp__helm__knowledge', { action: 'graph' })).toBe('know')
   expect(kindOf('Agent', {})).toBeUndefined()
-  expect(kindOf('Bash', { command: 'cat docs/helm/index.md' })).toBe('know')
+  expect(kindOf('Bash', { command: 'cat .claude/helm/knowledge/index.md' })).toBe('know')
 })
 
 test('knowOp: classifies knowledge tool and file reads', () => {
   expect(knowOp('mcp__helm__knowledge', { action: 'add' })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'status' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/docs/helm/knowledge/index.md' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/GLOSSARY.md' })).toBe('read')
+  expect(knowOp('Read', { file_path: '/p/.claude/helm/knowledge/index.md' })).toBe('read')
+  expect(knowOp('Read', { file_path: '/p/.claude/helm/GLOSSARY.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'cat .claude/helm/knowledge/vision.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
-  expect(knowOp('Bash', { command: 'cat docs/helm/index.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'cat .claude/helm/knowledge/index.md' })).toBe('read')
   expect(knowOp('Bash', { command: 'grep -n x GLOSSARY.md' })).toBe('read')
   expect(knowOp('Bash', { command: 'ls' })).toBeUndefined()
   expect(knowOp('Bash', { command: 'grep foo src/a.ts' })).toBeUndefined()
@@ -812,4 +813,15 @@ test('agents: a card named like a worker type shows âœ” when the worker ended, â
 test('agents: absent with no workers and no cards', () => {
   expect(deck(data({ agents: [], projectAgents: [] }), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
   expect(deck(data(), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
+})
+
+test('migrateNotes: moved, both exist, kept, ignored', () => {
+  const base = { moved: false, kept: [] as string[], ignored: false, strays: [] as string[] }
+  expect(migrateNotes({ ...base, moved: true })).toContain('helm data moved to .claude/helm')
+  expect(migrateNotes({ ...base, reason: 'both exist' })).toContain('docs/helm and .claude/helm/knowledge both exist')
+  expect(migrateNotes({ ...base, moved: true, kept: ['GLOSSARY.md'] }).join(' ')).toContain('kept GLOSSARY.md')
+  expect(migrateNotes({ ...base, kept: ['GLOSSARY.md'] })).toEqual([])
+  expect(migrateNotes({ ...base, moved: true, reason: 'tables' })).toContain('helm move stopped at tables')
+  expect(migrateNotes({ ...base, ignored: true })).toContain('knowledge is git-ignored here: un-ignore .claude/helm/knowledge')
+  expect(migrateNotes(base)).toEqual([])
 })
