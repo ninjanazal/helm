@@ -1,6 +1,6 @@
 import type { Line, Seg } from './deck-core'
 import type { DeckAgent } from '../types'
-import type { AgentCard } from './knowledge/agents'
+import { DEFAULT_ICON, type AgentCard } from './knowledge/agents'
 
 const cells = (l: Line) => l.reduce((a, s) => a + [...s.t].length, 0)
 
@@ -20,14 +20,15 @@ function clipTo(l: Line, w: number): Line {
 function cardRow(c: AgentCard, workers: DeckAgent[], w: number): Line {
   const mine = workers.filter(x => x.type === c.name)
   const mark: Seg = mine.some(x => x.endedAt === undefined) ? { t: '▸', c: 'claude' } : mine.length ? { t: '✔', c: 'success' } : { t: '○', c: 'subtle' }
+  const ic: Seg = { t: c.icon ?? DEFAULT_ICON }
   const model = c.model ? c.model + (c.effort ? '·' + c.effort : '') : ''
   const owned = c.owns.length ? c.owns[0]! + (c.owns.length > 1 ? ` +${c.owns.length - 1}` : '') : ''
   const parts = [model, owned].filter(Boolean)
   for (let n = parts.length; n >= 0; n--) {
-    const line: Line = [mark, { t: ' ' }, { t: c.name, b: true }, ...parts.slice(0, n).flatMap(p => [{ t: ' · ', d: true }, { t: p, d: true }])]
+    const line: Line = [mark, { t: ' ' }, ic, { t: ' ' }, { t: c.name, b: true }, ...parts.slice(0, n).flatMap(p => [{ t: ' · ', d: true }, { t: p, d: true }])]
     if (cells(line) <= w) return line
   }
-  return clipTo([mark, { t: ' ' }, { t: c.name, b: true }], w)
+  return clipTo([mark, { t: ' ' }, ic, { t: ' ' }, { t: c.name, b: true }], w)
 }
 
 /** Created agents as rows: one per card, with the status mark from the workers of the same type. At most `max` rows; the last becomes '+N more' when cards overflow. */

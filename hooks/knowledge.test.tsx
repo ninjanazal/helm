@@ -97,6 +97,36 @@ test('knowledge: agents lists a file with 3 decisions and no owner', async () =>
   expect(await knowledgeSet(fake(files), { action: 'agents' })).toContain('hooks/a.ts — 3 decisions')
 })
 
+test('knowledge: agents output is unchanged when no TokenEconomizer state exists', async () => {
+  const files: Record<string, string> = { '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
+  const $ = fake(files) as unknown as { process: { run: (c: string[]) => Promise<unknown> } }
+  const base = $.process.run, calls: string[][] = []
+  $.process.run = async c => (calls.push(c), c[0] === 'printenv' ? { exitCode: 0, stdout: '/empty-home\n', stderr: '' } : c[0] === 'git' && c[3] === 'remote' ? { exitCode: 0, stdout: 'git@github.com:o/r.git\n', stderr: '' } : base(c))
+  const out = await knowledgeSet($ as never, { action: 'agents' })
+  expect(out).toBe(await knowledgeSet(fake({ ...files }), { action: 'agents' }))
+  expect(out).not.toContain('fact:')
+  expect(calls.filter(c => c[0] === 'ls' || c.includes('remote'))).toEqual([])
+})
+
+for (const viaLs of [false, true]) {
+  test(`knowledge: agents adds TokenEconomizer facts under the file (${viaLs ? 'ls fallback' : 'fs.list'})`, async () => {
+    const files: Record<string, string> = {
+      '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '',
+      '/h/.tokeneconomizer/repos/k1/repo.json': '{"remote":"github.com/o/r"}',
+      '/h/.tokeneconomizer/repos/k1/claude/injection.json': '{"facts":{"f":{"claim":"Run make test after editing hooks/a.ts"}}}',
+    }
+    const $ = fake(files) as unknown as { fs: { list: (d: string) => Promise<string[]> }; process: { run: (c: string[]) => Promise<unknown> } }
+    const list = $.fs.list, base = $.process.run
+    $.fs.list = async d => (d === '/h/.tokeneconomizer/repos' ? (viaLs ? [] : ['k1']) : list(d))
+    $.process.run = async c => (c[0] === 'printenv' ? { exitCode: 0, stdout: '/h\n', stderr: '' }
+      : c[0] === 'git' && c[3] === 'remote' ? { exitCode: 0, stdout: 'git@github.com:o/r.git\n', stderr: '' }
+      : c[0] === 'ls' ? { exitCode: 0, stdout: 'k1\n', stderr: '' } : base(c))
+    const out = await knowledgeSet($ as never, { action: 'agents' })
+    expect(out.indexOf('  · fact: ')).toBeGreaterThan(out.indexOf('hooks/a.ts — 3 decisions'))
+    expect(out).toContain('  · fact: Run make test after editing hooks/a.ts')
+  })
+}
+
 test('knowledge: agents hides a file that an agent owns', async () => {
   const files: Record<string, string> = { '/p/docs/helm/decisions.md': decisionsMd(), '/p/hooks/a.ts': '', '/p/.claude/agents/x.md': 'Owns: hooks/a.ts\n' }
   expect(await knowledgeSet(fake(files), { action: 'agents' })).not.toContain('hooks/a.ts — ')

@@ -368,18 +368,20 @@ export function agentTag(type?: string): string {
 }
 
 /** One sub agent on one row: status, task, then tag · model·effort · tokens (and the clock while running); the task clips first. */
-export function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number): Line {
+export function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number, icon?: string): Line {
   const done = a.endedAt !== undefined
   const tag = agentTag(a.type)
   const parts = [tag, a.model ? a.model + (a.effort ? '·' + a.effort : '') : ''].filter(Boolean)
   const rest: Line = [...parts.flatMap(p => [{ t: ' · ', d: true }, { t: p, d: true }]), { t: ' · ', d: true }, { t: fmtTok(a.tokens), d: true, ...(done ? {} : { b: true }) }]
   if (!done) rest.push({ t: ' ' + clock(now - a.startedAt), d: true })
-  const icon: Seg = done ? { t: '✔', c: 'success' } : running ? { t: SPIN[frame % SPIN.length]!, c: 'claude', b: true } : { t: '○', c: 'subtle' }
-  const room = Math.max(4, w - 2 - len(rest) - 1)
-  return [icon, { t: ' ' }, ...clip([{ t: a.task || 'agent', b: true }], room), ...rest]
+  const st: Seg = done ? { t: '✔', c: 'success' } : running ? { t: SPIN[frame % SPIN.length]!, c: 'claude', b: true } : { t: '○', c: 'subtle' }
+  const pre: Line = icon ? [{ t: icon }, { t: ' ' }] : []
+  const room = Math.max(4, w - 2 - len(pre) - len(rest) - 1)
+  return [st, { t: ' ' }, ...pre, ...clip([{ t: a.task || 'agent', b: true }], room), ...rest]
 }
 
 const MAX_AGENT_ROWS = 4
+const MAX_CREATED_ROWS = 10
 const CHECK: Record<DeckCheck['state'], (spin: string | undefined) => Seg> = {
   done: () => ({ t: '✔', c: 'success' }),
   working: spin => ({ t: spin ?? '○', c: 'claude', b: true }),
@@ -484,12 +486,12 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const cards = d.projectAgents ?? []
   if (ag.length || cards.length) {
     const running = ag.filter(a => a.endedAt === undefined)
-    const sorted = [...running, ...ag.filter(a => a.endedAt !== undefined).reverse()]
-    const shown = sorted.slice(0, MAX_AGENT_ROWS)
-    const rows: Line[] = shown.map(a => agentRow(a, w, frame, d.running, now))
+    const ended = ag.filter(a => a.endedAt !== undefined).reverse()
+    const shownEnded = ended.slice(0, MAX_AGENT_ROWS)
+    const rows: Line[] = [...running, ...shownEnded].map(a => agentRow(a, w, frame, d.running, now, cards.find(c => c.name === a.type)?.icon))
     const total = d.delegated ?? ag.reduce((n, a) => n + a.tokens, 0)
-    if (sorted.length > shown.length) rows.push([{ t: `+${sorted.length - shown.length} more · ${fmtTok(Math.max(0, total - shown.reduce((n, a) => n + a.tokens, 0)))}`, d: true }])
-    if (cards.length) rows.push([{ t: 'created', d: true }], ...createdRows(cards, ag, w, MAX_AGENT_ROWS))
+    if (ended.length > shownEnded.length) rows.push([{ t: `+${ended.length - shownEnded.length} more · ${fmtTok(Math.max(0, total - running.reduce((n, a) => n + a.tokens, 0) - shownEnded.reduce((n, a) => n + a.tokens, 0)))}`, d: true }])
+    if (cards.length) rows.push([{ t: 'created', d: true }], ...createdRows(cards, ag, w, MAX_CREATED_ROWS))
     const meta = [running.length ? `${running.length} running` : '', ag.length ? `${fmtTok(total)} total` : '', cards.length ? `${cards.length} created` : ''].filter(Boolean).join(' · ')
     sec('agents', '⌁ AGENTS', 'claude', rows, running.length > 0, meta)
   }

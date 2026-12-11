@@ -202,6 +202,27 @@ test('agents: one compact row each, running first; the title counts running agen
   expect(ag.body[1]![3]!.d).toBe(true)
 })
 
+test('agents: all running workers show, ended ones cap at 4, 12 cards cap at 9 + remainder', () => {
+  const run = Array.from({ length: 6 }, (_, i) => agent(`r${i}`))
+  const ended = Array.from({ length: 3 }, (_, i) => agent(`e${i}`, { endedAt: 3.6e6 - 5000 }))
+  const rows = deck(data({ agents: [...ended, ...run] }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.body.map(l => l.map(s => s.t).join(''))
+  expect(rows.slice(0, 6).every(r => !r.startsWith('✔'))).toBe(true)
+  expect(rows.slice(6, 9).every(r => r.startsWith('✔'))).toBe(true)
+  const cards = Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, owns: [] }))
+  const c = deck(data({ projectAgents: cards }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.body.map(l => l.map(s => s.t).join(''))
+  expect(c.length).toBe(11)
+  expect(c[0]).toBe('created')
+  expect(c[10]).toBe('+3 more')
+})
+
+test('agents: a typed worker shows its card icon after the spinner; untyped unchanged', () => {
+  const secs = deck(data({ agents: [agent('a', { type: 'checker' }), agent('b', { type: undefined })], projectAgents: [{ name: 'checker', icon: '◆', owns: [] }] }), 80, 0, 3.6e6)
+  const body = secs.find(x => x.id === 'agents')!.body
+  expect(body[0]![2]!.t).toBe('◆')
+  expect(body[0]![3]!.t).toBe(' ')
+  expect(body[1]!.map(s => s.t).join('')).toMatch(/^⠋ audit part b · haiku-5-5 · 12k 1m$/)
+})
+
 test('agentTag: general-purpose reads general, other types unchanged, none is empty', () => {
   expect(agentTag('general-purpose')).toBe('general')
   expect(agentTag('Explore')).toBe('Explore')
@@ -777,15 +798,15 @@ test('agents: project cards show with no workers, a created row, and the meta co
   expect(ag.meta).toBe('2 created')
   const rows = ag.body.map(l => l.map(s => s.t).join(''))
   expect(rows).toContain('created')
-  expect(rows.some(r => r.startsWith('○ bench'))).toBe(true)
-  expect(rows.some(r => r.startsWith('○ plugin-dev'))).toBe(true)
+  expect(rows.some(r => r.startsWith('○ ◇ bench'))).toBe(true)
+  expect(rows.some(r => r.startsWith('○ ◇ plugin-dev'))).toBe(true)
 })
 
 test('agents: a card named like a worker type shows ✔ when the worker ended, ▸ while it runs', () => {
   const card = [{ name: 'bench', owns: [] }]
   const mark = (x: object) => deck(data({ agents: [agent('a', { type: 'bench', ...x })], projectAgents: card }), 60, 0, 3.6e6).find(s => s.id === 'agents')!.body.map(l => l.map(s => s.t).join('')).find(r => r.includes('bench') && !r.includes('audit'))
-  expect(mark({ endedAt: 3.6e6 - 1000 })).toMatch(/^✔ bench/)
-  expect(mark({})).toMatch(/^▸ bench/)
+  expect(mark({ endedAt: 3.6e6 - 1000 })).toMatch(/^✔ ◇ bench/)
+  expect(mark({})).toMatch(/^▸ ◇ bench/)
 })
 
 test('agents: absent with no workers and no cards', () => {

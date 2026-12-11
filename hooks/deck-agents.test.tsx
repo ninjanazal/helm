@@ -24,10 +24,10 @@ test('createdRows: rows fit the width, dropping owned files and model before cli
   for (const w of [24, 40, 80]) {
     for (const r of createdRows([long], [], w, 4)) expect(cells(r) <= w).toBe(true)
   }
-  expect(text(createdRows([long], [], 120, 4)[0]!)).toBe('○ a-very-long-agent-name-for-testing · haiku·low · src/some/deeply/nested/path/to/a/file.ts +1')
-  expect(text(createdRows([long], [], 80, 4)[0]!)).toBe('○ a-very-long-agent-name-for-testing · haiku·low')
-  expect(text(createdRows([long], [], 40, 4)[0]!)).toBe('○ a-very-long-agent-name-for-testing')
-  expect(text(createdRows([long], [], 24, 4)[0]!)).toBe('○ a-very-long-agent-nam…')
+  expect(text(createdRows([long], [], 120, 4)[0]!)).toBe('○ ◇ a-very-long-agent-name-for-testing · haiku·low · src/some/deeply/nested/path/to/a/file.ts +1')
+  expect(text(createdRows([long], [], 80, 4)[0]!)).toBe('○ ◇ a-very-long-agent-name-for-testing · haiku·low')
+  expect(text(createdRows([long], [], 40, 4)[0]!)).toBe('○ ◇ a-very-long-agent-name-for-testing')
+  expect(text(createdRows([long], [], 24, 4)[0]!)).toBe('○ ◇ a-very-long-agent-n…')
 })
 
 test('createdRows: the cap shows max rows and a +N more remainder', () => {
@@ -42,5 +42,11 @@ test('createdRows: the cap shows max rows and a +N more remainder', () => {
 
 test('createdRows: a card with no model and no owns renders just mark and name', () => {
   const rows = createdRows([{ name: 'bare', owns: [] }], [], 80, 4)
-  expect(text(rows[0]!)).toBe('○ bare')
+  expect(text(rows[0]!)).toBe('○ ◇ bare')
+})
+
+test('createdRows: a card icon replaces the default and rows fit the width', () => {
+  const c = card('a-very-long-agent-name-for-testing', { icon: '◆' })
+  expect(text(createdRows([c], [], 80, 4)[0]!).startsWith('○ ◆ ')).toBe(true)
+  for (const w of [24, 40, 80]) for (const r of createdRows([c], [], w, 4)) expect(cells(r) <= w).toBe(true)
 })

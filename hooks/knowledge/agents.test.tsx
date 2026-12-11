@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { Decision } from './memory'
-import { agentCard, formatDeclined, formatHot, hotFiles, ownedFiles, parseDeclined, validateAgent } from './agents'
+import { DEFAULT_ICON, ICONS, agentCard, formatDeclined, formatHot, hotFiles, ownedFiles, parseDeclined, validateAgent } from './agents'
 
 const d = (files: string[], text = 't', why = 'w'): Decision => ({ date: '2026-01-01', text, why, files, session: 's' })
 const opts = (o: Partial<{ exists: (f: string) => boolean; owned: Set<string>; declined: Map<string, number> }> = {}) =>
@@ -17,16 +17,16 @@ effort: high
 Owns: hooks/a.ts
 `
 
-test('agents: hot threshold is 3', () => {
-  expect(hotFiles([d(['a.ts']), d(['a.ts'])], opts())).toEqual([])
-  const h = hotFiles(three('a.ts'), opts())
+test('agents: hot threshold is 2', () => {
+  expect(hotFiles([d(['a.ts'])], opts())).toEqual([])
+  const h = hotFiles([d(['a.ts']), d(['a.ts'])], opts())
   expect(h.map(x => x.file)).toEqual(['a.ts'])
-  expect(h[0]!.n).toBe(3)
-  expect(h[0]!.decisions).toHaveLength(3)
+  expect(h[0]!.n).toBe(2)
+  expect(h[0]!.decisions).toHaveLength(2)
 })
 
 test('agents: a file listed twice in one decision counts once', () => {
-  expect(hotFiles([d(['a.ts', 'a.ts']), d(['a.ts']), d(['x'])], opts())).toEqual([])
+  expect(hotFiles([d(['a.ts', 'a.ts']), d(['x'])], opts())).toEqual([])
   expect(hotFiles([d(['a.ts', 'a.ts']), d(['a.ts']), d(['a.ts'])], opts())[0]!.n).toBe(3)
 })
 
@@ -42,13 +42,17 @@ test('agents: declined file dropped at or below recorded count, back when it gro
   expect(hotFiles(grown, opts({ declined }))[0]!.n).toBe(4)
 })
 
-test('agents: sort n desc then file asc, cap at 5', () => {
+test('agents: sort n desc then file asc, cap at 8', () => {
   const ds: Decision[] = []
   const counts: [string, number][] = [['g.ts', 3], ['b.ts', 4], ['a.ts', 4], ['c.ts', 3], ['d.ts', 5], ['e.ts', 3], ['f.ts', 3]]
   for (const [f, n] of counts) for (let i = 0; i < n; i++) ds.push(d([f]))
   const h = hotFiles(ds, opts())
-  expect(h.map(x => x.file)).toEqual(['d.ts', 'a.ts', 'b.ts', 'c.ts', 'e.ts'])
-  expect(h).toHaveLength(5)
+  expect(h.map(x => x.file)).toEqual(['d.ts', 'a.ts', 'b.ts', 'c.ts', 'e.ts', 'f.ts', 'g.ts'])
+})
+
+test('agents: hotFiles caps at 8', () => {
+  const ds = Array.from({ length: 9 }, (_, i) => [d([`f${i}.ts`]), d([`f${i}.ts`])]).flat()
+  expect(hotFiles(ds, opts())).toHaveLength(8)
 })
 
 test('agents: ownedFiles reads only Owns lines', () => {
@@ -64,6 +68,27 @@ test('agents: validateAgent accepts a valid agent and rejects each bad field', (
   bad(validateAgent('checker', agent.replace('Owns: hooks/a.ts', 'prose only'), []))
   bad(validateAgent('checker', agent.replace('model: sonnet', 'model: gpt'), []))
   bad(validateAgent('checker', agent.replace('effort: high', 'effort: extreme'), []))
+})
+
+test('agents: icon validation and card', () => {
+  const withIcon = (i: string) => agent.replace('effort: high', `effort: high\nicon: ${i}`)
+  expect(DEFAULT_ICON).toBe('◇')
+  expect(ICONS).toHaveLength(12)
+  expect(validateAgent('checker', withIcon('◆'), [])).toBe('')
+  expect(validateAgent('checker', withIcon('🤖'), [])).toBe('bad icon')
+  expect(validateAgent('checker', withIcon('ab'), [])).toBe('bad icon')
+  expect(validateAgent('checker', agent, [])).toBe('')
+  expect(agentCard('checker', withIcon('  ◆  ')).icon).toBe('◆')
+  expect(agentCard('checker', withIcon('🤖')).icon).toBeUndefined()
+  expect(agentCard('checker', agent).icon).toBeUndefined()
+})
+
+test('agents: formatHot prints facts per file, unchanged without', () => {
+  const hot = [{ file: 'a.ts', n: 2, decisions: [d(['a.ts'], 'use x', 'y')] }]
+  const base = 'a.ts — 2 decisions\n  - 2026-01-01 use x — why: y\n'
+  expect(formatHot(hot, [], new Map([['a.ts', ['c1', 'c2']]]))).toBe(base + '  · fact: c1\n  · fact: c2\nexisting agents: none')
+  expect(formatHot(hot, [], new Map())).toBe(base + 'existing agents: none')
+  expect(formatHot(hot, [])).toBe(base + 'existing agents: none')
 })
 
 test('agents: declined round-trip and re-decline replaces the line', () => {

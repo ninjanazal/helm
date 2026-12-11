@@ -1,12 +1,14 @@
 import type { Decision } from './memory'
 
-export const HOT_MIN = 3
-export const HOT_MAX = 5
+export const HOT_MIN = 2
+export const HOT_MAX = 8
 export type Hot = { file: string; n: number; decisions: Decision[] }
 
 const MAX_BYTES = 4000
 const MAX_WHY = 200
 const MODELS = ['haiku', 'sonnet', 'opus']
+export const ICONS: readonly string[] = ['▸', '✦', '⌁', '◆', '●', '■', '▲', '★', '◉', '✎', '⌘', '◈']
+export const DEFAULT_ICON = '◇'
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** Files that recur across decisions, minus missing, owned and already-declined ones. */
@@ -62,20 +64,22 @@ export function validateAgent(name: string, md: string, existing: string[]): str
   if (!keys.description) return 'missing description'
   if (!MODELS.includes(keys.model ?? '')) return 'bad model'
   if (!EFFORTS.includes(keys.effort ?? '')) return 'bad effort'
+  if (keys.icon !== undefined && keys.icon !== '' && !ICONS.includes(keys.icon.trim())) return 'bad icon'
   if (!/^Owns: .+/m.test(fm.body)) return 'missing Owns line'
   return ''
 }
 
-export type AgentCard = { name: string; model?: string; effort?: string; owns: string[] }
+export type AgentCard = { name: string; model?: string; effort?: string; icon?: string; owns: string[] }
 
 /** Name, model, effort and ordered unique Owns paths of an agent file. Never throws. */
 export function agentCard(name: string, md: string): AgentCard {
   const card: AgentCard = { name, owns: [...ownedFiles([md])] }
   const fm = frontmatter(md)
   if (fm) {
-    const { model, effort } = fm.keys
+    const { model, effort, icon } = fm.keys
     if (model) card.model = model
     if (effort) card.effort = effort
+    if (icon && ICONS.includes(icon.trim())) card.icon = icon.trim()
   }
   return card
 }
@@ -117,11 +121,12 @@ export function formatDeclined(prev: string, files: [string, number][], date: st
 const enc = new TextEncoder()
 
 /** Hot files with their decisions and existing agents, cut to 4000 bytes on a character boundary. */
-export function formatHot(h: Hot[], existing: string[]): string {
+export function formatHot(h: Hot[], existing: string[], facts?: Map<string, string[]>): string {
   const lines: string[] = []
   for (const x of h) {
     lines.push(`${x.file} — ${x.n} decisions`)
     for (const d of x.decisions) lines.push(`  - ${d.date} ${d.text} — why: ${Array.from(d.why).slice(0, MAX_WHY).join('')}`)
+    for (const f of facts?.get(x.file) ?? []) lines.push(`  · fact: ${f}`)
   }
   lines.push(`existing agents: ${existing.length ? existing.join(', ') : 'none'}`)
   let bytes = 0
