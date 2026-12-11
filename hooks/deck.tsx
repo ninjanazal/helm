@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
 import type { Migrated } from './migrate'
-import { COMMIT_RE, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, migrateNotes, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, autoTitle, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, migrateNotes, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -12,6 +12,7 @@ import { readLevel as readTesting } from './testing'
 import { readAdvisor, readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
+import type { parseVerdict } from './judge'
 import { knowledgeStats } from './knowledge'
 import type { KnowStats } from './knowledge'
 import { agentCard } from './knowledge/agents'
@@ -262,7 +263,7 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     if (e.command || cmd.startsWith('/')) return
     const t = [...terms(e.text)]
     await set($, s => {
-      if (!s.task) return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), taskAt: now, taskTerms: t, recent: [] }
+      if (!s.task) return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), title: s.title ?? autoTitle(e.text.trim().split('\n')[0]!), taskAt: now, taskTerms: t, recent: [] }
       // a prompt of fewer than 3 content terms is chatter: it never counts as drift
       const recent = t.length >= 3 ? [...s.recent, t].slice(-3) : s.recent
       const touched = touchedPaths(s)
@@ -274,6 +275,13 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     if (t.length >= 3) lastAsks = [...lastAsks, e.text.trim().replace(/\s+/g, ' ').slice(0, 200)].slice(-3)
     void maybeJudge($)
   })
+}
+
+/** What a finished judge call does to the state: a verdict is recorded with the turn it was asked on; no reply only adds a dim note; a re-anchored task (taskAt moved) gets nothing. */
+export function applyJudge(s: DeckState, r: ReturnType<typeof parseVerdict>, at: number | undefined, asked: number, now: number): DeckState {
+  if (s.taskAt !== at) return s
+  if (!r) return addFeed(s, { kind: 'note', text: 'judge: no reply', tone: 'dim' }, now)
+  return addFeed({ ...s, judge: { ...r, turn: asked } }, { kind: 'note', text: `judge: ${r.verdict}`, note: r.why.slice(0, 60), tone: r.verdict === 'on' ? 'good' : 'warn' }, now)
 }
 
 /** Asks the cheap judge whether the work left the task. Async and never blocking; a failed call keeps the local score. */
@@ -289,8 +297,7 @@ async function maybeJudge($: EngineInterface) {
     await quiet(async () => {
       const r = await runJudge($, { task: s0.task!, prompts: lastAsks, targets: touchedPaths(s0).slice(-5) })
       const now = await $.clock.now()
-      if (r) await set($, s => (s.taskAt === at ? addFeed({ ...s, judge: { ...r, turn: asked } }, { kind: 'note', text: `judge: ${r.verdict}`, note: r.why.slice(0, 60), tone: r.verdict === 'on' ? 'good' : 'warn' }, now) : s))
-      else await set($, s => (s.taskAt === at ? addFeed(s, { kind: 'note', text: 'judge: no reply', tone: 'dim' }, now) : s))
+      await set($, s => applyJudge(s, r, at, asked, now))
     })
   } finally { judging = false }
 }

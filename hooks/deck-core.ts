@@ -704,13 +704,21 @@ export function knowStrip(k: KnowView, now: number, w: number, rows: number): Li
 /** A display title: trimmed, at most 5 words and 40 characters; undefined when empty. */
 export const titleOf = (v: string | undefined): string | undefined => v?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 40).trim() || undefined
 
+const TITLE_SKIP = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'please', 'can', 'could', 'you', 'i', 'we', 'me', 'my', 'is', 'it', 'for', 'in', 'on', 'this', 'that', 'let', 'lets', "let's", 'want', 'need'])
+/** A title from task text: its first 5 meaningful words, trimmed. */
+export const autoTitle = (text: string): string | undefined => {
+  const w = text.trim().split(/\s+/)
+  const keep = w.filter(x => !TITLE_SKIP.has(x.toLowerCase()))
+  return titleOf((keep.length ? keep : w).join(' '))
+}
+
 /**
  * Names and/or re-anchors the task. Text re-anchors drift (task, taskAt, taskTerms, recent, turns) and starts untitled
  * unless a title comes with it; a title alone only sets the display title and leaves the anchor untouched.
  */
 export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms: string[]; recent: string[][]; turns: number; title?: string; judge?: DeckJudge }>(s: S, text: string | undefined, title: string | undefined, now: number): S {
   const body = text?.trim() ?? ''
-  const name = titleOf(title)
+  const name = titleOf(title) ?? (body ? autoTitle(body) : undefined)
   if (body) return { ...s, task: body.slice(0, 80), taskAt: now, taskTerms: [...terms(body)], recent: [], turns: 0, title: name, judge: undefined }
   return name ? { ...s, title: name } : s
 }

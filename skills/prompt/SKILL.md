@@ -1,6 +1,6 @@
 ---
 name: prompt
-description: Start a new task the helm way - turn the rough request into a complete, checkable prompt (goal, grounded context, constraints, acceptance checks, stop conditions, output), get it approved, and save it as the current task. Use when the person runs /helm:prompt, or says "prompt", "brief", "help me ask", "write the prompt for".
+description: Turn a rough request into an approved, checkable prompt saved as the task. Use on /helm:prompt, "prompt", "brief", "help me ask", "write the prompt for".
 argument-hint: "<rough request>"
 ---
 
@@ -59,8 +59,8 @@ Use this exact shape. The static parts come first; every line has to be specific
 ```
 
 ## 3b. Match the acceptance to the testing level
-Read the testing level: the file `.claude/helm/testing` at the project root if it exists, else call `mcp__helm__testing` with
-`{ "action": "status" }`. `off`: acceptance lists only the existing checks the change could break, no new tests.
+Read the testing level: the file `.claude/helm/testing` at the project root if it exists, else call `mcp__helm__mode` with
+`{ "mode": "testing", "action": "status" }`. `off`: acceptance lists only the existing checks the change could break, no new tests.
 `light`: add checks for risky logic only. `thorough`: also add edge-case and regression checks, and the full suite.
 
 ## 4. Check the prompt before showing it
@@ -73,8 +73,8 @@ Fix it, don't just flag it, if any of these is true:
 - It repeats itself, or holds generic advice that would fit any task.
 
 ## 4b. Offer to split the work (only when it fits)
-First read the workload mode: the file `.claude/helm/workload` at the project root if it exists, else call `mcp__helm__workload` with
-`{ "action": "status" }`. `off`: skip this step silently, never offer a split. `always`: split every
+First read the workload mode: the file `.claude/helm/workload` at the project root if it exists, else call `mcp__helm__mode` with
+`{ "mode": "workload", "action": "status" }`. `off`: skip this step silently, never offer a split. `always`: split every
 time, even a single unit going to one cheaper agent, without asking (still pick a model and effort per unit) and
 skip the question below. `sometimes`: as follows.
 
@@ -110,9 +110,9 @@ higher but still under the host. If nothing is cheaper than the host, run the un
 Prefer more, smaller units over fewer big ones. Reading, searching and exploration units are haiku · low and return ≤5 lines with path:lines. Every unit's check is a command the unit runs itself and reports as pass/fail. The host keeps planning, the advisor, review by diff, verification and commits.
 
 ## 4c. Ask the advisor about the draft
-Read the advisor level: the file `.claude/helm/advisor` at the project root if it exists, else call `mcp__helm__advisor` with
-`{ "action": "status" }`. `low`: skip this step. `mid` or `high`: if you have the built-in `advisor` tool (no
-parameters; not `mcp__helm__advisor`, which only sets the level), call it once on the draft before showing it, and fold its answer into the prompt.
+Read the advisor level: the file `.claude/helm/advisor` at the project root if it exists, else call `mcp__helm__mode` with
+`{ "mode": "advisor", "action": "status" }`. `low`: skip this step. `mid` or `high`: if you have the built-in `advisor` tool (no
+parameters; not `mcp__helm__mode`, which only sets the level), call it once on the draft before showing it, and fold its answer into the prompt.
 
 ## 5. Get it approved
 Show the prompt in one fenced block, then one line: "Approve it, edit it, or change the scope?"

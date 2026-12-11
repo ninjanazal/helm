@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Record this session's decisions, dead ends and open questions in helm's knowledge memory, catch up on earlier sessions without a record, and approve vision or direction proposals and propose project agents from recurring decisions. Use when the person runs /helm:retro or asks for a retro, a session summary for memory, or to catch up on past sessions.
+description: Record session decisions, dead ends, open questions; catch up; approve vision/direction; propose agents. Use on /helm:retro or asks for a retro.
 ---
 
 Record what this session settled into `.claude/helm/knowledge/`. Memory is judged from the record, so keep each entry short and exact.

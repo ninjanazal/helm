@@ -20,25 +20,22 @@ export const asLevel = (v: unknown): Level | undefined => {
 }
 
 const RULES: Record<Level, string[]> = {
-  off: [
-    'Write no tests unless asked.',
-    'Still run the existing checks a change could break.',
-  ],
+  off: ['No tests unless asked; still run the existing checks a change could break.'],
   light: [
-    'Test only risky logic: validation, parsing, state, security, money, a fixed bug; skip trivial or declarative code.',
+    'Test only risky logic (validation, parsing, state, security, money, a fixed bug); skip trivial or declarative code.',
     'Run the checks a change could break before done.',
   ],
   thorough: [
-    'Write the failing test first for new behavior, then the code.',
-    'Cover edge cases and error paths; add a regression test per bug fixed.',
-    'Run the full test suite before done and report the result.',
+    'Failing test first for new behavior, then the code.',
+    'Cover edge cases and error paths; a regression test per bug fixed.',
+    'Run the full suite before done and report it.',
   ],
 }
 
 /** The section text for a level. */
 export function testingText(level: Level): string {
   return ['# Testing', ...RULES[level].map(r => `- ${r}`),
-    'The person can say "stop testing" to turn this off or "more tests" to raise it.'].join('\n')
+    '"stop testing" turns this off, "more tests" raises it.'].join('\n')
 }
 
 const storeKey = 'testing'

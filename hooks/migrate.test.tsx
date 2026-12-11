@@ -61,14 +61,6 @@ test('migrate: second run makes no mutating call', async () => {
   expect(io.writes).toEqual([])
 })
 
-test('migrate: both exist refuses with reason \'both exist\' and no mv', async () => {
-  const io = fakeIo({ [DOCS]: ['vision.md'], [KNOW]: ['decisions.md'] })
-  const m = await migrateToHelm(io, ROOT)
-  expect(m.moved).toBe(false)
-  expect(m.reason).toBe('both exist')
-  expect(io.calls.some((a) => a[0] === 'mv')).toBe(false)
-})
-
 test('migrate: graph.json alone in knowledge is not "both exist"', async () => {
   const io = fakeIo({ [DOCS]: ['vision.md'], [KNOW]: ['graph.json'] }, { files: GI })
   const m = await migrateToHelm(io, ROOT)
@@ -196,15 +188,6 @@ test('migrate: a failing rmdir of docs/helm (leftover) is not fatal; later steps
   expect(io.writes).toEqual([[`${HELM}/.gitignore`, HELM_GITIGNORE]])
 })
 
-test('migrate: both exist skips only the knowledge move; other steps still run', async () => {
-  const io = fakeIo({ [DOCS]: ['vision.md'], [KNOW]: ['decisions.md'], [`${ROOT}/docs/superpowers/plans`]: ['a.md'] })
-  const m = await migrateToHelm(io, ROOT)
-  expect(m.reason).toBe('both exist')
-  expect(io.calls.some((a) => a[0] === 'mv' && a[1].startsWith(DOCS))).toBe(false)
-  expect(io.calls).toContainEqual(['mv', `${ROOT}/docs/superpowers/plans/a.md`, `${HELM}/superpowers/plans/a.md`])
-  expect(io.writes.length).toBe(1)
-})
-
 test('migrate: sdd name collision is kept; source dir stays and no link is made', async () => {
   const io = fakeIo(
     { [`${ROOT}/.superpowers`]: ['sdd'], [SDD]: ['a.md', 'b.md'], [`${HELM}/sdd`]: ['b.md'] },
@@ -229,4 +212,14 @@ test('migrate: a dotfile left in sdd keeps the dir; no ln, later steps still run
   expect(m.reason).toBeUndefined()
   expect(io.calls.some((a) => a[0] === 'ln')).toBe(false)
   expect(io.writes).toEqual([[`${HELM}/.gitignore`, HELM_GITIGNORE]])
+})
+
+test('migrate: one colliding entry is kept and reported; every other entry still moves', async () => {
+  const io = fakeIo({ [DOCS]: ['vision.md', 'decisions.md'], [KNOW]: ['decisions.md'] }, { files: GI })
+  const m = await migrateToHelm(io, ROOT)
+  expect(m.reason).toBeUndefined()
+  expect(m.moved).toBe(true)
+  expect(m.kept).toEqual(['knowledge/decisions.md'])
+  expect(io.calls).toContainEqual(['mv', `${DOCS}/vision.md`, `${KNOW}/`])
+  expect(io.calls.some((a) => a[0] === 'mv' && a[1].endsWith('decisions.md'))).toBe(false)
 })

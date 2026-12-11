@@ -1,11 +1,10 @@
 ---
 name: help
-description: Show the helm guide - the deck pane and every /helm command. Use when the person asks how helm works or for its help.
+description: Show the helm guide and commands. Use when asked how helm works.
 ---
 
 Show the person the guide below as it is, then offer to answer any question about it. Do not call tools.
-If no `superpowers:*` skills are in your skill list, add one line after it: "superpowers is not installed: helm works without it; add it with `make setup` in the helm repo (pick superpowers)."
-If no `mattpocock-skills:*` skills are in your skill list, add one line after it: "Matt Pocock's skills are not installed: the pipeline falls back to superpowers; add them with `make setup`."
+If no `mattpocock-skills:*` skills are in your skill list, add one line after it: "Matt Pocock's skills are not installed: the pipeline skips them; add them with `make setup`."
 
 # ⎈ helm
 
@@ -31,18 +30,17 @@ The session's health beside the chat: the task, a session section (drift gauge w
 Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task, falling back to repeated off-task words. At 0.70 it suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 
 ## Pipeline
-helm's system prompt routes each stage to a skill. superpowers and mattpocock-skills are plugin dependencies.
+helm's system prompt routes each stage to a skill. mattpocock-skills is a plugin dependency.
 
 | Stage | Skill |
 | --- | --- |
 | Design | `mattpocock-skills:grilling` |
-| Plan | `superpowers:writing-plans`, or `mattpocock-skills:to-spec` then `mattpocock-skills:to-tickets` (the model runs them) when the repo's tracker is set up |
-| Build | `superpowers:subagent-driven-development` or `superpowers:executing-plans`, with `mattpocock-skills:tdd` |
+| Plan | the `/helm:prompt` contract (plus Claude Code plan mode) |
+| Build | Workload units, with `mattpocock-skills:tdd` per slice |
 | Bug | `mattpocock-skills:diagnosing-bugs` |
-| Before done | `superpowers:verification-before-completion` |
+| Before done | the `<acceptance>` checks and the repo checks; evidence before claims |
 | Review | `mattpocock-skills:code-review` |
 | Ship | `helm:commit`, then `mattpocock-skills:pr` |
-| Context near full | `mattpocock-skills:handoff` (the model runs it) |
 
 Only `/helm:*` skills are yours to run; the model invokes every other skill itself.
 

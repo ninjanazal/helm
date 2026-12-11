@@ -60,22 +60,21 @@ export async function migrateToHelm(io: MigrateIo, root: string): Promise<Migrat
   let knowledgeExists = knowledgeList !== undefined
 
   // 1. knowledge
-  const both = docsNames.length > 0 && knowledgeNames.some((n) => n !== GRAPH)
-  if (both) reason = 'both exist'
-  if (docsNames.length > 0 && !both) {
+  if (docsNames.length > 0) {
     if (!(await step('mkdir', ['mkdir', '-p', knowledge]))) return done()
     knowledgeExists = true
     for (const name of docsNames) {
       if (name === 'task.md') continue
+      if (knowledgeNames.includes(name)) { kept.push(`knowledge/${name}`); continue } // never overwrite
       if (!(await step(name, ['mv', `${docs}/${name}`, `${knowledge}/`]))) return done()
     }
     if (docsNames.includes('task.md')) {
       if (helmNames.includes('task.md')) kept.push('task.md')
       else if (!(await step('task.md', ['mv', `${docs}/task.md`, `${root}/${TASK_FILE}`]))) return done()
     }
-    await io.run(['rmdir', docs]) // a kept leftover (task.md) keeps it non-empty: failure is fine
+    await io.run(['rmdir', docs]) // a kept leftover keeps it non-empty: failure is fine
   }
-  if (!both && helmNames.includes('tables') && !knowledgeNames.includes('tables') && !docsNames.includes('tables')) {
+  if (helmNames.includes('tables') && !knowledgeNames.includes('tables') && !docsNames.includes('tables')) {
     if (!(await step('mkdir', ['mkdir', '-p', knowledge]))) return done()
     knowledgeExists = true
     if (!(await step('tables', ['mv', `${helm}/tables`, `${knowledge}/tables`]))) return done()

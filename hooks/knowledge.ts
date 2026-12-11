@@ -286,7 +286,7 @@ export async function knowledgeSessionEnd($: EngineInterface): Promise<void> {
   if ((await getKey($, RAN_KEY)) !== id) await setKey($, PENDING_KEY, id)
 }
 
-const CAPTURE = 'Capture: add (topic, paths, note) for a new area; term for a defined term; approve {vision} for a stated goal; retro at wrap-up. Say one line: noted: X.'
+const CAPTURE = 'Capture: add (topic, paths, note) new area; term defined term; approve {vision} stated goal; retro at wrap-up. Reply one line "noted: X".'
 
 type Last = NonNullable<KnowStats['last']>
 async function readLast($: EngineInterface): Promise<Last | undefined> {
@@ -303,18 +303,18 @@ function ago(at: number): string {
   return sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.floor(sec / 60)}m ago` : sec < 86400 ? `${Math.floor(sec / 3600)}h ago` : `${Math.floor(sec / 86400)}d ago`
 }
 
-/** The section: vision, direction, last 5 decisions, top-level areas (≤ 2048 bytes), a capture line, and a pending-retro line when set. */
+/** The section: vision, direction, top-level areas (≤ 2048 bytes), a capture line, and a pending-retro line when set. */
 export async function knowledgeSection($: EngineInterface): Promise<string> {
   const root = await cwd($)
   const g = await cachedGraph($, root)
-  const [vision, direction, decisions] = await Promise.all([VISION, DIRECTION, DECISIONS].map(f => readFile($, `${root}/${f}`)))
+  const [vision, direction] = await Promise.all([VISION, DIRECTION].map(f => readFile($, `${root}/${f}`)))
   const top = Object.values(g?.nodes ?? {}).filter(n => n.kind === 'folder' && !n.id.includes('/'))
   const areas = [...top.filter(n => n.note), ...top.filter(n => !n.note)].slice(0, 12).map(n => (n.note ? `${n.id} — ${oneLine(n.note).slice(0, 60)}` : n.id))
   const pending = await getKey($, PENDING_KEY)
   const extra = [CAPTURE, ...(typeof pending === 'string' && pending ? [`Retro pending for session ${pending}: run /helm:retro.`] : [])]
   const v = (vision ?? '').split('\n').map(l => l.trim().replace(/^- /, '')).filter(Boolean).join('; ')
   const budget = 2048 - bytesOf(extra.join('\n')) - 1
-  return [memorySummary({ vision: v, direction: oneLine(direction ?? ''), decisions, areas }, budget), ...extra].join('\n')
+  return [memorySummary({ vision: v, direction: oneLine(direction ?? ''), areas }, budget), ...extra].join('\n')
 }
 
 async function countTables($: EngineInterface, root: string): Promise<number> {

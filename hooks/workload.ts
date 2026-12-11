@@ -26,22 +26,19 @@ const LEAN_LINE = 'Lean: answer first, no recap, smallest complete change, keep 
 export function workloadText(mode: Mode, lean = true): string | undefined {
   if (mode === 'off') return undefined
   const when = mode === 'always'
-    ? 'Delegate every implementation, exploration, test and doc unit: one Agent-tool agent per unit; edit no files yourself except to fix a unit that failed its check twice. Keep planning, decisions, review, final verification.'
-    : 'Delegate a unit only when a lighter model or lower effort is clearly cheaper and it can be briefed exactly; otherwise do it inline.'
-  const model = 'Set `model` and `effort` on each Agent call, relative to you: models haiku < sonnet < opus, effort low < medium < high < xhigh < max. Never above the host on either; at least one strictly lower. Edits from an exact spec: haiku or sonnet, low; only judgement units go higher, under the host. If nothing is cheaper (haiku, low), do it inline.'
-  const bulk = 'Bulk reads, searches and log digging go to a haiku, low agent that returns ≤5 lines with path:lines; you do only single greps and narrow reads.'
-  const brief = `Brief each unit with ONLY its goal, files, the exact change and a check command it runs itself, reporting pass/fail${lean ? `; start with "${LEAN_LINE}"` : ''}.`
+    ? 'Delegate per unit only if work is multi-file or ≥3 independent steps; single-file or one-check edits, explanations, reads stay inline. A unit failing twice returns to you; else edit nothing yourself.'
+    : 'Delegate a unit only if a lighter model or lower effort is clearly cheaper and it can be briefed exactly; else inline.'
+  const model = 'Set `model`, `effort` per Agent (haiku<sonnet<opus; low<medium<high<xhigh<max): never above the host, at least one strictly lower. Exact-spec edits: haiku/sonnet, low.'
+  const bulk = 'Bulk reads/searches/logs: haiku, low, ≤5 lines with path:lines; you grep singly.'
+  const brief = `Brief: goal, files, exact change, check command, pass/fail${lean ? `; start with "${LEAN_LINE}"` : ''}.`
   const rules = [
     when,
     ...(mode === 'always' ? [bulk] : []),
-    'The plan lists model and effort per unit; the person approves it before dispatch.',
     model,
     brief,
-    'No runnable check: tighten the brief first.',
-    'Units never share a file; independent units run in parallel.',
-    'Review each result by its diff and check output, not its transcript. A unit failing twice comes back to you. Advisor: on the plan and before done, never per unit.',
+    'Plan lists model/effort per unit; person approves. Units never share a file; independents run parallel. Review diff and check output, not transcript. Advisor: on plan and before done, never per unit.',
   ]
-  return ['# Workload', ...rules.map(r => `- ${r}`), 'The person can say "stop delegating" to turn this off.'].join('\n')
+  return ['# Workload', ...rules.map(r => `- ${r}`), '"stop delegating" turns this off.'].join('\n')
 }
 
 const storeKey = 'workload'

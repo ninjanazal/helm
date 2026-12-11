@@ -1,6 +1,6 @@
 ---
 name: map
-description: Map this repo into helm's knowledge index - which top-level areas exist, what each is for, and the repo's terms and vision. Use when the person runs /helm:map or asks helm to learn, index or map the codebase.
+description: Map this repo into helm's knowledge index. Use on /helm:map or asks to index the codebase.
 argument-hint: "[topic]"
 ---
 

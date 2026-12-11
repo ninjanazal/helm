@@ -26,116 +26,84 @@ export function toolArgs(e: object): Record<string, unknown> {
   return args
 }
 
+const MODES: Record<string, string[]> = {
+  lean: ['on', 'off', 'lite', 'full', 'status'],
+  calm: ['on', 'off', 'status'],
+  workload: ['off', 'sometimes', 'always', 'status'],
+  advisor: ['low', 'mid', 'high', 'status'],
+  testing: ['off', 'light', 'thorough', 'status'],
+}
+
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 
 export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'deck',
     description:
-      'Controls the helm deck pane. action: open (show it; turns it on), on (turn on for this project and open), ' +
-      'off (turn off for this project and close; stays off across /clear and new sessions), task (re-anchor the task to text), reset.',
+      'Deck pane. action: open, on, off (persists), task (set task to text/title), reset.',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
         action: { type: 'string', enum: ['open', 'on', 'off', 'task', 'reset'] },
-        text: { type: 'string', description: 'For task: the task in one line' },
-        title: { type: 'string', description: 'For task: short outcome title, at most 5 words' },
+        text: { type: 'string' },
+        title: { type: 'string' },
       },
     },
     isDeferred: false,
   })
   await $.tool.register({
-    name: 'calm',
-    description: 'Calm mode (ADHD-friendly output, on by default). action: on, off, or status.',
+    name: 'mode',
+    description: 'Helm mode. lean: on|off|lite|full|status; calm: on|off|status; workload: off|sometimes|always|status; advisor: low|mid|high|status; testing: off|light|thorough|status.',
     inputSchema: {
       type: 'object',
-      required: ['action'],
-      properties: { action: { type: 'string', enum: ['on', 'off', 'status'] } },
-    },
-    isDeferred: false,
-  })
-  await $.tool.register({
-    name: 'lean',
-    description: 'Lean mode (fewer output tokens, on by default). action: on, off, lite, full, or status.',
-    inputSchema: {
-      type: 'object',
-      required: ['action'],
-      properties: { action: { type: 'string', enum: ['on', 'off', 'lite', 'full', 'status'] } },
-    },
-    isDeferred: false,
-  })
-  await $.tool.register({
-    name: 'workload',
-    description: 'Workload: how much work goes to cheaper sub agents. action: off, sometimes, always, or status.',
-    inputSchema: {
-      type: 'object',
-      required: ['action'],
-      properties: { action: { type: 'string', enum: ['off', 'sometimes', 'always', 'status'] } },
-    },
-    isDeferred: false,
-  })
-  await $.tool.register({
-    name: 'advisor',
-    description: 'Sets how often helm asks you to consult the built-in advisor tool while planning. It only sets a level and does not reach the reviewer. action: low, mid, high, or status.',
-    inputSchema: {
-      type: 'object',
-      required: ['action'],
-      properties: { action: { type: 'string', enum: ['low', 'mid', 'high', 'status'] } },
-    },
-    isDeferred: false,
-  })
-  await $.tool.register({
-    name: 'testing',
-    description: 'Testing: how much testing helm writes and runs. action: off, light, thorough, or status.',
-    inputSchema: {
-      type: 'object',
-      required: ['action'],
-      properties: { action: { type: 'string', enum: ['off', 'light', 'thorough', 'status'] } },
+      required: ['mode', 'action'],
+      properties: {
+        mode: { type: 'string', enum: Object.keys(MODES) },
+        action: { type: 'string' },
+      },
     },
     isDeferred: false,
   })
   await $.tool.register({
     name: 'knowledge',
     description:
-      'Project knowledge graph and memory (.claude/helm/knowledge). action: add (topic, paths, note), remove (topic), stale, status, ' +
-      'vision (text), term (term, text; writes GLOSSARY.md), graph (node, depth?), path (from, to), find (text), why (node), refs (symbol), ' +
-      'retro (decisions [{text, why, files}], deadEnds, open, proposals {vision, direction}), approve (vision or direction, only after the person approved), ' +
-      'spec (text, name?, body?), unspec (n | name | text), specs (name?), ' +
-      'agents (list files that recur across decisions), agent (name, body: save a proposed agent after a yes), agent-decline (paths).',
+      'Knowledge. Args per action: add topic,paths,note; remove topic; vision text; term term,text; graph node,depth; path from,to; ' +
+      'find text; why node; refs symbol; retro decisions[{text,why,files}],deadEnds,open,proposals; approve vision|direction (user ok first); ' +
+      'spec text,name,body; unspec n|name|text; specs name; agent name,body; agent-decline paths.',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
         action: { type: 'string', enum: [...KNOW_WRITE, ...KNOW_READ] },
-        topic: { type: 'string' },
-        paths: { type: 'array', items: { type: 'string' } },
-        note: { type: 'string' },
-        text: { type: 'string' },
-        name: { type: 'string' },
-        body: { type: 'string' },
+        topic: {},
+        paths: { type: 'array' },
+        note: {},
+        text: {},
+        name: {},
+        body: {},
         n: { type: 'number' },
-        term: { type: 'string' },
-        node: { type: 'string' },
+        term: {},
+        node: {},
         depth: { type: 'number' },
-        from: { type: 'string' },
-        to: { type: 'string' },
-        symbol: { type: 'string' },
-        decisions: { type: 'array', items: { type: 'object' } },
-        deadEnds: { type: 'array', items: { type: 'string' } },
-        open: { type: 'array', items: { type: 'string' } },
+        from: {},
+        to: {},
+        symbol: {},
+        decisions: { type: 'array' },
+        deadEnds: { type: 'array' },
+        open: { type: 'array' },
         proposals: { type: 'object' },
-        vision: { type: 'string' },
-        direction: { type: 'string' },
-        session: { type: 'string' },
-        tracked: { type: 'array', items: { type: 'string' } },
+        vision: {},
+        direction: {},
+        session: {},
+        tracked: { type: 'array' },
       },
     },
     isDeferred: false,
   })
   await $.tool.register({
     name: 'table',
-    description: 'Read CSV tables in .claude/helm/knowledge/tables (read-only). action: list, schema (table), query (table, where, contains, columns, limit)',
+    description: 'Read-only CSV tables. action: list, schema (table), query (table, where, contains, columns, limit)',
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -153,15 +121,14 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: 'set_task',
     description:
-      'Saves the approved prompt as the current task (.claude/helm/task.md) and sets the deck task to its goal. ' +
-      'Call it only after the person approved the prompt.',
+      'Save the approved prompt as the task and set deck task to goal. Only after user approval.',
     inputSchema: {
       type: 'object',
       required: ['prompt', 'goal'],
       properties: {
-        prompt: { type: 'string', description: 'The full approved prompt' },
-        goal: { type: 'string', description: 'The prompt\'s goal in one line' },
-        title: { type: 'string', description: 'short outcome title, at most 5 words' },
+        prompt: { type: 'string' },
+        goal: { type: 'string' },
+        title: { type: 'string' },
       },
     },
     isDeferred: false,
@@ -186,14 +153,18 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     }
     return toolText('Error: action is one of open, on, off, task, reset.', true)
   }
-  if (tool === 'mcp__helm__lean') {
-    const a = str(args.action)
-    return toolText(await leanSet($, a === 'on' ? 'full' : a))
+  if (tool === 'mcp__helm__mode') {
+    const mode = str(args.mode) ?? ''
+    const actions = MODES[mode]
+    if (!actions) return toolText(`Error: mode is one of ${Object.keys(MODES).join(', ')}.`, true)
+    const a = str(args.action) ?? ''
+    if (!actions.includes(a)) return toolText(`Error: ${mode} action is one of ${actions.join(', ')}.`, true)
+    if (mode === 'lean') return toolText(await leanSet($, a === 'on' ? 'full' : a))
+    if (mode === 'calm') return toolText(await calmSet($, a))
+    if (mode === 'workload') return toolText(await workloadSet($, a))
+    if (mode === 'advisor') return toolText(await advisorSet($, a))
+    return toolText(await testingSet($, a))
   }
-  if (tool === 'mcp__helm__calm') return toolText(await calmSet($, str(args.action)))
-  if (tool === 'mcp__helm__workload') return toolText(await workloadSet($, str(args.action)))
-  if (tool === 'mcp__helm__advisor') return toolText(await advisorSet($, str(args.action)))
-  if (tool === 'mcp__helm__testing') return toolText(await testingSet($, str(args.action)))
   if (tool === 'mcp__helm__knowledge') {
     const d = str(args.action) === 'retro' ? await deckData($).catch(() => undefined) : undefined
     return toolText(await knowledgeSet($, d ? { ...args, feed: d.feed ?? [], touched: d.touched ?? [] } : args))

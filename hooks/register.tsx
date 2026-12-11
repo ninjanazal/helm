@@ -8,7 +8,7 @@ import { PIPELINE_ID, pipelineSection } from './pipeline'
 import { TESTING_ID, testingSection } from './testing'
 import { KNOWLEDGE_ID, knowledgeSection, knowledgeSessionEnd, knowledgeSessionStart, refreshKnowledgeGraph } from './knowledge'
 import { TABLES_ID, tablesSection } from './tables'
-import { autoSkillText } from './autoskill'
+import { autoSkillText, withoutGrilling } from './autoskill'
 import { suggestSkills, type DeckData } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 import { engineMigrateIo, migrateToHelm } from './migrate'
@@ -69,10 +69,6 @@ function scheduleRefresh($: Parameters<typeof refreshKnowledgeGraph>[0]) {
  * called from here rather than registered on their own. Every hook falls through to next(e) on error: helm is
  * display and tooling only and must never break a turn.
  */
-/** One-shot nudge while the deck has a task but no title yet. */
-export const nameTaskText = (d: { task?: string; title?: string }) =>
-  d.task && !d.title ? 'Name this task: call mcp__helm__deck with {"action":"task","title":"<=5-word outcome title>"}, no text.' : ''
-
 export const register: Register = (on, options) => {
   registerDeck(on, options)
 
@@ -122,10 +118,8 @@ export const register: Register = (on, options) => {
         const d = await deckData($)
         const text = await fallbackText($, d)
         if (text) parts.push(text)
-        const hint = autoSkillText(suggestSkills(d, Date.now()), session)
+        const hint = autoSkillText(withoutGrilling(suggestSkills(d, Date.now()), d.skills, d.taskAt), session)
         if (hint) parts.push(hint)
-        const name = nameTaskText(d)
-        if (name) parts.push(name)
       }
     } catch { /* display only */ }
     const text = parts.join('\n')

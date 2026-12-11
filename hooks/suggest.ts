@@ -21,8 +21,6 @@ export function suggestSkills(d: DeckData, now: number): SkillSuggestion[] {
   const cands: [boolean, string, string][] = [
     [test?.tone === 'bad', SKILL.diagnose, 'tests failing'],
     [d.feed.filter(f => f.kind === 'run' && f.note === 'exit≠0' && f.at >= since && f.at >= t0).length >= 2, SKILL.diagnose, 'commands failing'],
-    [ctxPct >= 80, SKILL.handoff, 'context near full'],
-    [!!edit && (!test || edit.at > test.at), SKILL.verify, 'edited, not verified'],
     [checksPass && !reviewed, SKILL.review, 'checks pass, unreviewed'],
     [checksPass && !!reviewed, SKILL.commit, 'checks pass, uncommitted'],
     [!!d.task && !edit && !(d.skills ?? []).some(s => s.at >= t0), SKILL.grilling, 'new task, not grilled'],

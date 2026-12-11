@@ -2,12 +2,11 @@
 # helm setup script: the make targets call this. Asks where and what when a person is there to answer.
 #   sh scripts/helm.sh help|setup|remove|status|check|bench
 #   non-interactive (used by the old make names): install|uninstall <piece>, update, enable, disable, test, validate
-# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm superpowers mattpocock tokeneconomizer"  HELM_YES=1
+# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm mattpocock tokeneconomizer"  HELM_YES=1
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PLUGIN=helm MARKETPLACE=helm GITHUB=ninjanazal/helm
 ID=$PLUGIN@$MARKETPLACE
-SP=superpowers@claude-plugins-official
 MP=mattpocock-skills@claude-plugins-official
 AD=i-have-adhd@i-have-adhd AD_MKT=ayghri/i-have-adhd
 TE=tokeneconomizer@tokeneconomizer TE_MKT=tokeneconomizer TE_SRC=https://github.com/microsoft/TokenEconomizer.git
@@ -15,7 +14,7 @@ TE_DIR=${HELM_TE_DIR:-$HOME/.local/share/helm/TokenEconomizer}
 TE_HOME=${TOKENECONOMIZER_HOME:-$HOME/.tokeneconomizer}
 TE_CC_MIN=300 TE_CC_MAX=329 TE_PY_MIN=10 # supported Claude Code 2.1.<min..max>, Python 3.<min>+
 HELM_PYTHON=${HELM_PYTHON:-python3}
-ALL="helm superpowers mattpocock tokeneconomizer"
+ALL="helm mattpocock tokeneconomizer"
 LEGACY=adhd # installed by older helm; remove still cleans it up
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
@@ -57,10 +56,10 @@ piece_state() {
 }
 # piece_id <piece>: the plugin id for a piece.
 piece_id() {
-  case $1 in helm) say "$ID";; superpowers) say "$SP";; mattpocock) say "$MP";; tokeneconomizer) say "$TE";; adhd) say "$AD";; esac
+  case $1 in helm) say "$ID";; mattpocock) say "$MP";; tokeneconomizer) say "$TE";; adhd) say "$AD";; esac
 }
 piece_label() {
-  case $1 in helm) say 'helm plugin';; superpowers) say superpowers;; mattpocock) say 'Matt Pocock skills';; tokeneconomizer) say TokenEconomizer;; adhd) say i-have-adhd;; esac
+  case $1 in helm) say 'helm plugin';; mattpocock) say 'Matt Pocock skills';; tokeneconomizer) say TokenEconomizer;; adhd) say i-have-adhd;; esac
 }
 
 # ask_scope: sets SCOPE unless preset or nobody to ask.
@@ -108,7 +107,6 @@ install_helm() {
 install_plugin() { need_claude; if at_scope "$1"; then done_ "$2 already installed ($SCOPE)"; else claude plugin install "$1" --scope "$SCOPE" && done_ "$2 installed ($SCOPE)"; fi; }
 # uninstall_plugin <id> <label>: remove a plugin from SCOPE.
 uninstall_plugin() { has_claude && claude plugin uninstall "$1" --scope "$SCOPE" >/dev/null 2>&1 && done_ "$2 removed ($SCOPE)" || miss "$2 not installed at $SCOPE scope"; }
-install_superpowers() { install_plugin "$SP" superpowers; }
 install_mattpocock() { install_plugin "$MP" 'Matt Pocock skills'; }
 
 # te_prereqs: 1 (with a reason) when TokenEconomizer cannot run here; warns when claude is outside its tested range.
@@ -126,11 +124,12 @@ install_tokeneconomizer() {
   if at_scope "$TE"; then done_ "TokenEconomizer already installed ($SCOPE)"; return 0; fi
   { [ -d "$TE_DIR/.git" ] || git clone "$TE_SRC" "$TE_DIR"; } \
     && { claude plugin marketplace list 2>/dev/null | grep -qw "$TE_MKT" || claude plugin marketplace add "$TE_DIR"; } && install_plugin "$TE" TokenEconomizer || return 1
-  t=$(te_cmd)
+  t=$(te_cmd); facts=; g=
+  [ "$SCOPE" = user ] && g=' --global'
   if [ -z "$t" ]; then miss 'TokenEconomizer facts not turned on: no te launcher found'
-  elif [ "$SCOPE" = user ]; then "$t" --host claude config --global set microskills=on || miss 'TokenEconomizer facts not turned on: run te config set microskills=on'
-  else "$t" --host claude config set microskills=on || miss 'TokenEconomizer facts not turned on: run te config set microskills=on'; fi
-  say "  ${D}TokenEconomizer makes its own judge model calls (extra cost), including micro-skill facts every 3 sessions (te config set microskills=envfacts stops that), and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
+  elif "$t" --host claude config$g set microskills=on; then facts=1
+  else miss "TokenEconomizer facts not turned on: run $t config$g set microskills=on"; fi
+  say "  ${D}TokenEconomizer makes its own judge model calls (extra cost)${facts:+, including micro-skill facts every 3 sessions (te config set microskills=envfacts stops that)}, and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
 }
 
 # installed_anywhere <id>: 0 when any scope or project has the plugin. A failed listing counts as installed.
@@ -156,7 +155,6 @@ uninstall_helm() {
   has_claude && claude plugin uninstall "$ID" --scope "$SCOPE" >/dev/null 2>&1 && done_ "helm removed ($SCOPE)" || miss "helm not installed at $SCOPE scope"
   drop_marketplace helm "$ID" helm
 }
-uninstall_superpowers() { uninstall_plugin "$SP" superpowers; }
 uninstall_mattpocock() { uninstall_plugin "$MP" 'Matt Pocock skills'; }
 # te_cmd: the first executable te launcher (nothing when there is none).
 te_cmd() { for f in "$TE_HOME/bin/te" "$TE_DIR/plugin/scripts/te"; do [ -x "$f" ] && { say "$f"; return 0; }; done; return 0; }
@@ -238,7 +236,7 @@ row_miss() { printf '  %s○%s %-36s %s%s%s\n' "$Y" "$R" "$1" "$D" "$2" "$R"; }
 cmd_status() {
   printf '\n  %shelm status%s\n\n' "$B" "$R"
   has_claude || row_miss claude 'not found: install Claude Code'
-  for p in "$ID" "$SP" "$MP" "$TE" "$AD"; do
+  for p in "$ID" "$MP" "$TE" "$AD"; do
     s=$(plugin_scopes "$p"); [ -n "$s" ] && row_ok "$p" "$s" || row_miss "$p" 'not installed · make setup'
   done
   say ''
@@ -271,7 +269,7 @@ cmd_help() {
   [ -t 1 ] && [ -z "$NO_COLOR" ] && [ -n "$TERM" ] && printf '\033[H\033[2J'
   version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
   printf '\n  %s⎈ %shelm%s %sv%s · Claude Code plugin%s\n\n' "$M" "$B" "$R" "$D" "$version" "$R"
-  printf '    %smake setup%s    install / update or remove helm, superpowers, Matt Pocock skills, TokenEconomizer %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
+  printf '    %smake setup%s    install / update or remove helm, Matt Pocock skills, TokenEconomizer %s(asks where, then what)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake remove%s   uninstall pieces %s(asks where and what, then confirms)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake status%s   what is installed, and where\n' "$C" "$R"
   printf '    %smake check%s    validate the plugin and run the tests\n' "$C" "$R"
@@ -285,7 +283,7 @@ use_project
 case $verb in
   help|setup|remove|status|check|bench|update|enable|disable|test|validate) "cmd_$verb" ;;
   install|uninstall)
-    case $1 in helm|superpowers|mattpocock|tokeneconomizer) ;; adhd) [ "$verb" = uninstall ] || die "usage: make help  (unknown piece: $1)";; *) die "usage: make help  (unknown piece: $1)";; esac
+    case $1 in helm|mattpocock|tokeneconomizer) ;; adhd) [ "$verb" = uninstall ] || die "usage: make help  (unknown piece: $1)";; *) die "usage: make help  (unknown piece: $1)";; esac
     SCOPE=${SCOPE:-local}; "${verb}_$1" ;;
   *) die "unknown: $verb · usage: make help" ;;
 esac

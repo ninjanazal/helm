@@ -16,18 +16,18 @@ reset() { : > "$T/calls"; : > "$T/out"; rm -rf "$T/tedir" "$T/tehome"; }
 run()  { reset; HELM_INTERACTIVE=1 sh scripts/helm.sh "$@" > "$T/out" 2>&1; }
 
 printf '1\n\n' | run setup
-has "$T/calls" 'plugin install helm --marketplace' && has "$T/calls" 'superpowers@claude-plugins-official --scope local' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope local' \
+has "$T/calls" 'plugin install helm --marketplace' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope local' \
   && ! has "$T/calls" 'mcp add' && ok 'setup: defaults install every piece locally' || bad 'setup: defaults install every piece locally'
 
 ! has "$T/calls" 'i-have-adhd' && ok 'setup: defaults do not touch i-have-adhd' || bad 'setup: defaults do not touch i-have-adhd'
 
 printf '2\n\n' | run setup
-! has "$T/calls" 'i-have-adhd' && has "$T/calls" 'superpowers@claude-plugins-official --scope user' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope user' \
+! has "$T/calls" 'i-have-adhd' && has "$T/calls" 'mattpocock-skills@claude-plugins-official --scope user' \
   && has "$T/calls" 'install helm --marketplace .* --scope user' \
   && ok 'setup: every project installs everything there' || bad 'setup: every project installs everything there'
 
 printf '1\n\n2\ny\n' | run setup
-has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'marketplace remove i-have-adhd' && has "$T/calls" 'marketplace remove helm' && has "$T/calls" 'uninstall superpowers' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
+has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'marketplace remove i-have-adhd' && has "$T/calls" 'marketplace remove helm' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
   && ok 'setup: remove choice removes after confirm' || bad 'setup: remove choice removes after confirm'
 
 printf '[{"id":"i-have-adhd@i-have-adhd","scope":"user"}]\n' > "$T/list.json"
@@ -156,6 +156,13 @@ reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | SCOPE=user PIECES=tokeneconomiz
 has "$T/calls" 'te --host claude config --global set microskills=on' && ok 'setup: user scope turns tokeneconomizer facts on globally' || bad 'setup: user scope turns tokeneconomizer facts on globally'
 reset; printf '1\n\n' | PIECES=tokeneconomizer runk setup; e=$?
 [ $e -eq 0 ] && has "$T/out" 'facts not turned on' && has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer without a launcher warns and continues' || bad 'setup: tokeneconomizer without a launcher warns and continues'
+mkfail() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\nexit 1\n' > "$1"; chmod +x "$1"; }
+reset; mkfail "$T/tehome/bin/te"; printf '1\n\n' | SCOPE=user PIECES=tokeneconomizer runk setup
+has "$T/out" "run $T/tehome/bin/te config --global set microskills=on" && ! has "$T/out" 'micro-skill facts' && ok 'setup: user scope facts failure names launcher and --global, drops facts note' || bad 'setup: user scope facts failure names launcher and --global, drops facts note'
+reset; mkfail "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
+has "$T/out" "run $T/tehome/bin/te config set microskills=on" && ! has "$T/out" 'te config --global' && ok 'setup: local scope facts failure names launcher without --global' || bad 'setup: local scope facts failure names launcher without --global'
+reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
+has "$T/out" 'micro-skill facts' && ok 'setup: facts note shown when facts turned on' || bad 'setup: facts note shown when facts turned on'
 reset; sh scripts/helm.sh status > "$T/out" 2>&1
 has "$T/out" 'tokeneconomizer@tokeneconomizer' && ok 'status: lists tokeneconomizer' || bad 'status: lists tokeneconomizer'
 reset; ok_=1; for v in install uninstall; do SCOPE=local sh scripts/helm.sh $v tokeneconomizer < /dev/null > "$T/out" 2>&1; ! has "$T/out" 'unknown piece' || ok_=; done

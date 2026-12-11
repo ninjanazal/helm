@@ -1,6 +1,6 @@
 ---
 name: switch
-description: Turn helm on or off for this project (the deck pane and lean mode). Use when the person runs /helm:switch or asks to enable, disable, show or hide helm or its deck.
+description: Turn helm (deck, lean) on/off for this project. Use on /helm:switch or asks to enable/disable helm.
 argument-hint: "[on | off]"
 ---
 

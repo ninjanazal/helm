@@ -19,10 +19,10 @@ export const asLevel = (v: unknown): Level | undefined => {
 }
 
 const RULES = [
-  'Lead with the next action, then one line of why.',
-  'Number steps; one action each.',
-  'No tangents: park them in one closing line.',
-  'On multi-step work, say where you are and what is next, in one line (state, not a recap).',
+  'Next action first, then one line of why.',
+  'Numbered steps, one action each.',
+  'Park tangents in one closing line.',
+  'Multi-step: one line of where you are and what is next (state, not recap).',
   'Name each finished step.',
 ]
 
@@ -30,7 +30,7 @@ const RULES = [
 export function calmText(level: Level): string | undefined {
   if (level === 'off') return undefined
   return ['# Calm mode', ...RULES.map(r => `- ${r}`),
-    'Off: the person says "stop calm", or /helm:calm off.'].join('\n')
+    'Off: "stop calm" or /helm:calm off.'].join('\n')
 }
 
 const storeKey = 'calm'

@@ -19,9 +19,7 @@ export const asAdvisor = (v: unknown): AdvisorLevel | undefined => {
   return (ADVISOR_LEVELS as readonly string[]).includes(s) ? (s as AdvisorLevel) : undefined
 }
 
-const LOW = [
-  'Call the advisor on a drafted plan or design before presenting it or building.',
-]
+const LOW = ['Call the advisor on a drafted plan or design before presenting or building.']
 const MID = [
   ...LOW,
   'Call it again when a plan change alters scope, files or approach.',
@@ -30,16 +28,16 @@ const MID = [
 const HIGH = [
   ...MID,
   'Call it after orientation, before grilling or planning.',
-  'Call it on every plan revision, approach change, and result that does not fit.',
+  'Call it on every plan revision, approach change, misfit result.',
 ]
 const RULES: Record<AdvisorLevel, string[]> = { low: LOW, mid: MID, high: HIGH }
 
 /** The section text for a level. It adds to the advisor guidance already in the system prompt, never replaces it. */
 export function advisorText(level: AdvisorLevel): string {
   return ['# Advisor planning',
-    'If you have the built-in `advisor` tool (no parameters), these calls add to its defaults. Not `mcp__helm__advisor`, which only sets a level and never reaches the reviewer.',
+    'With the built-in `advisor` tool (no parameters; not `mcp__helm__mode`, which only sets a level), these calls add to its defaults.',
     ...RULES[level].map(r => `- ${r}`),
-    'Planning is the main trigger. "stop advisor" drops these extra calls.'].join('\n')
+    'Planning is the main trigger. "stop advisor" drops these.'].join('\n')
 }
 
 const storeKey = 'advisor'

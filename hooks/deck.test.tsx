@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict, migrateNotes } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
+import { applyJudge } from './deck'
+import type { DeckState } from '../types'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
   task: 'Add GDScript support to the parser', title: 'Add GDScript support', taskAt: 0, turns: 12, model: 'opus-5-5', effort: 'medium', branch: 'main', changes: { files: 3, added: 40, removed: 7 },
@@ -549,8 +551,8 @@ test('suggestSkill: rules a-f, priority, used skills skipped', () => {
   expect(suggestSkill(sg({ feed: [T(1, 'bad')] }), NOW)).toEqual({ name: DB, why: 'tests failing' })
   expect(suggestSkill(sg({ feed: [R(NOW - 5), R(NOW - 4)] }), NOW)).toEqual({ name: DB, why: 'commands failing' })
   expect(suggestSkill(sg({ feed: [R(NOW - 5)] }), NOW)).toBeUndefined()
-  expect(suggestSkill(sg({ feed: [E(5), T(3, 'good')] }), NOW)).toEqual({ name: 'superpowers:verification-before-completion', why: 'edited, not verified' })
-  expect(suggestSkill(sg({ feed: [E(5)] }), NOW)?.why).toBe('edited, not verified')
+  expect(suggestSkill(sg({ feed: [E(5), T(3, 'good')] }), NOW)).toBeUndefined()
+  expect(suggestSkill(sg({ feed: [E(5)] }), NOW)?.why).toBe('building, no test yet')
   // c: pass + uncommitted, unreviewed; d: reviewed after the edit
   const pc = sg({ feed: [E(1), T(3, 'good')], changes: ch })
   expect(suggestSkill(pc, NOW)).toEqual({ name: 'mattpocock-skills:code-review', why: 'checks pass, unreviewed' })
@@ -564,7 +566,7 @@ test('suggestSkill: rules a-f, priority, used skills skipped', () => {
   expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)] }), NOW)?.why).toBe('tests failing')
   // recently used or running: skipped, falls through to b
   const dbg = { name: DB, at: NOW - 1000, via: 'tool' as const }
-  expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)], skills: [dbg] }), NOW)?.why).toBe('edited, not verified')
+  expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)], skills: [dbg] }), NOW)).toBeUndefined()
   expect(suggestSkill(sg({ taskAt: 0, feed: [T(1, 'bad')], skills: [{ ...dbg, at: -1 }] }), NOW)?.why).toBe('tests failing')
   expect(suggestSkill(sg({ feed: [T(1, 'bad')], skills: [{ ...dbg, at: 100 }], running: true, skillsSince: 50 }), NOW)).toBeUndefined()
 })
@@ -590,7 +592,7 @@ test('skills: command names and the history list', () => {
 
 test('deck: skills section sits between session and agents and fits', () => {
   for (const w of [32, 60]) {
-    const on = deck(data({ running: true, skillsSince: 10, agents: [agent('a')], skills: [{ name: 'superpowers:verification-before-completion', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
+    const on = deck(data({ running: true, skillsSince: 10, agents: [agent('a')], skills: [{ name: 'mattpocock-skills:tdd', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
     const ids = on.map(x => x.id)
     expect(ids.indexOf('skills')).toBe(ids.indexOf('session') + 1)
     expect(ids.indexOf('agents')).toBe(ids.indexOf('skills') + 1)
@@ -643,18 +645,17 @@ test('session tail: agents item only when delegated > 0', () => {
 test('suggestSkills: new rules, priority, cap of 3, auto flags', () => {
   const names = (x: Partial<DeckData>) => suggestSkills(sg(x), NOW).map(r => r.name)
   expect(suggestSkills(sg({ feed: [E(5)] }), NOW)).toEqual([
-    { name: 'superpowers:verification-before-completion', why: 'edited, not verified', auto: true },
     { name: 'mattpocock-skills:tdd', why: 'building, no test yet', auto: true },
   ])
   expect(names({ feed: [E(5), T(6, 'good')] })).not.toContain('mattpocock-skills:tdd')
   const C = { at: 7, kind: 'run' as const, text: 'git commit -m "x"', note: 'commit' }
   expect(suggestSkills(sg({ feed: [C] }), NOW)).toEqual([{ name: 'mattpocock-skills:pr', why: 'committed, no PR body', auto: true }])
   expect(names({ feed: [{ ...C, note: 'exit≠0', tone: 'bad' as const }] })).toEqual([])
-  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'mattpocock-skills:handoff', why: 'context near full', auto: true }, { name: 'retro', why: 'context near full', auto: true }])
+  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'retro', why: 'context near full', auto: true }])
   expect(names({ ctx: { window: 100, tokens: 79 } })).toEqual([])
-  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['mattpocock-skills:handoff', 'retro'])
+  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['retro'])
   const all = sg({ feed: [T(1, 'bad'), E(5), C], ctx: { window: 100, percent: 90 } })
-  expect(suggestSkills(all, NOW).map(r => r.name)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
+  expect(suggestSkills(all, NOW).map(r => r.name)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:pr', 'retro'])
 })
 
 test('suggestSkills: auto for every non-helm skill, even tdd at testing light; helm:commit stays manual', () => {
@@ -674,7 +675,7 @@ test('suggestSkills: the testing level gates tdd', () => {
 })
 
 test('suggestSkills: an auto skill that ran since the latest edit is not suggested again', () => {
-  const V = 'superpowers:verification-before-completion'
+  const V = 'mattpocock-skills:tdd'
   const sk = (at: number) => ({ name: V, at, via: 'tool' as const })
   const now = 10_000_000
   const X = now - 2_000_000
@@ -699,15 +700,15 @@ test('COMMIT_RE matches new commits, not amends', () => {
   expect(COMMIT_RE.test('git status')).toBe(false)
 })
 
-test('handoff ranks after diagnose, before verify and tdd', () => {
+test('context rule ranks after diagnose and tdd, before retro', () => {
   const r = suggestSkills(sg({ feed: [T(1, 'bad'), E(5)], ctx: { window: 100, percent: 85 } }), NOW).map(x => x.name)
-  expect(r.slice(0, 3)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
-  expect(suggestSkills(sg({ feed: [E(5)], ctx: { window: 100, percent: 85 } }), NOW).map(x => x.name).slice(0, 2)).toEqual(['mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
+  expect(r.slice(0, 3)).toEqual(['mattpocock-skills:diagnosing-bugs', 'retro'])
+  expect(suggestSkills(sg({ feed: [E(5)], ctx: { window: 100, percent: 85 } }), NOW).map(x => x.name).slice(0, 2)).toEqual(['mattpocock-skills:tdd', 'retro'])
 })
 
 test('skills section: auto suggestions render ⚡, manual ones →', () => {
   const rows = deck(sg({ feed: [E(5), { at: 7, kind: 'run' as const, text: 'git commit -m x', note: 'commit' }] }), 80, 0, NOW).find(x => x.id === 'skills')!.body.map(txtOf)
-  expect(rows[0]).toBe('⚡ superpowers:verification-before-completion · auto · edited, not verified')
+  expect(rows[0]).toBe('⚡ mattpocock-skills:tdd · auto · building, no test yet')
   expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:tdd'))).toBe(true)
   expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:pr · auto · committed'))).toBe(true)
 })
@@ -776,7 +777,7 @@ test('anchorTask: text re-anchors drift, a title alone only names, a title is at
   const re = anchorTask(s0, 'redesign the deck pane', 'Redesign deck', 9)
   expect([re.taskAt, re.turns, re.recent, re.title]).toEqual([9, 0, [], 'Redesign deck'])
   expect(re.taskTerms).toEqual([...terms('redesign the deck pane')])
-  expect(anchorTask(s0, 'new text', undefined, 9).title).toBe(undefined)
+  expect(anchorTask(s0, 'please fix the login bug in auth module', undefined, 9).title).toBe('fix login bug auth module')
   expect(anchorTask(s0, '', '', 9)).toBe(s0)
   expect(anchorTask({ ...s0, judge: { verdict: 'fresh' as const, why: 'x', turn: 1 } }, 'new text', undefined, 9).judge).toBe(undefined)
   expect(titleOf('x'.repeat(60))).toBe('x'.repeat(40))
@@ -824,4 +825,55 @@ test('migrateNotes: moved, both exist, kept, ignored', () => {
   expect(migrateNotes({ ...base, moved: true, reason: 'tables' })).toContain('helm move stopped at tables')
   expect(migrateNotes({ ...base, ignored: true })).toContain('knowledge is git-ignored here: un-ignore .claude/helm/knowledge')
   expect(migrateNotes(base)).toEqual([])
+})
+
+/** The focus judge's wiring in deckPrompt, with the nested `claude` call stubbed at process.run (no real call). */
+function stubJudge(on: Parameters<Parameters<typeof test>[1]>[1], stdout: string) {
+  const calls: string[] = []
+  mock.clock(on, { now: Date.UTC(2026, 10, 22, 10, 0) })
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('session.usage', () => ({ value: { context: { window: 200000 }, rateLimits: [] } }) as never)
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('prompt.submit', (_, e) => e)
+  on('turn.complete', (_, e) => e as never)
+  on('process.run', (_, e) => {
+    const argv = JSON.stringify(e)
+    if (!argv.includes('verdict')) return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
+    calls.push(argv)
+    return { value: { exitCode: stdout ? 0 : 1, stdout, stderr: '' } } as never
+  })
+  return calls
+}
+const flush = () => new Promise(r => setTimeout(r, 150))
+const turns = async ($: Parameters<Parameters<typeof test>[1]>[0], n: number) => { for (let i = 0; i < n; i++) await $.turn.complete({ text: 'ok', answer: 'ok' } as never) }
+
+test('judge wiring: not asked before it is due, asked once it is due with a task set', async ($, on) => {
+  const calls = stubJudge(on, '{"verdict":"fresh","why":"billing now"}')
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'reset' } as never)
+  await $.prompt.submit({ text: 'Fix the grid snapping bug' })
+  await turns($, 1)
+  await $.prompt.submit({ text: 'check the invoice billing refund tax flow' })
+  await flush()
+  expect(calls.length).toBe(0)
+  await turns($, 1)
+  await $.prompt.submit({ text: 'check the invoice billing refund tax flow' })
+  await flush()
+  expect(calls.length).toBe(1)
+})
+
+const base = (x: Partial<DeckState> = {}): DeckState => ({ turns: 4, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], mix: { ...ZERO_MIX }, task: 'fix grid', taskAt: 7, ...x })
+const scoreOf = (s: DeckState) => driftOf({ ctxPct: 10, local: 0, turns: s.turns, compactions: s.compactions, judge: s.judge }).score
+
+test('applyJudge: the verdict lands in the state driftOf reads; no reply and a re-anchored task keep the local score', () => {
+  const local = scoreOf(base())
+  const fresh = applyJudge(base(), { verdict: 'fresh', why: 'billing now' }, 7, 4, 100)
+  expect(fresh.judge).toEqual({ verdict: 'fresh', why: 'billing now', turn: 4 })
+  expect(scoreOf(fresh) >= 0.7 && local < 0.7).toBe(true)
+  const failed = applyJudge(base(), undefined, 7, 4, 100)
+  expect(failed.judge).toBe(undefined)
+  expect(scoreOf(failed)).toBe(local)
+  expect(failed.feed.at(-1)?.text).toBe('judge: no reply')
+  expect(applyJudge(base({ taskAt: 8 }), { verdict: 'fresh', why: 'x' }, 7, 4, 100).judge).toBe(undefined)
 })

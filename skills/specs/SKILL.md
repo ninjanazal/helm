@@ -1,6 +1,6 @@
 ---
 name: specs
-description: Write, list, show, remove or infer project specifications in helm's knowledge store. Use when the person runs /helm:specs or asks to add, list, show, remove or infer a spec.
+description: Write, list, show, remove or infer project specs. Use on /helm:specs.
 argument-hint: "[text | show <name> | remove <name|n> | infer]"
 ---
 
