@@ -413,6 +413,18 @@ test('readout: icon and figure each for model and effort, lines, context, 5h, we
   expect(row(full())).not.toContain('$')
 })
 
+test('readout: herdr shows only when detected, and goes right after the tokens when narrow', () => {
+  expect(row(full())).not.toContain('herdr')
+  const d = { ...full(), herdr: true }
+  expect(row(d, 120)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok${G}⬢ herdr`)
+  const narrow = row(d, 90)
+  expect(narrow).not.toContain('tok')
+  expect(narrow).toContain('herdr')
+  const tighter = row(d, 84)
+  expect(tighter).not.toContain('herdr')
+  expect(tighter).toContain('wk 12%')
+})
+
 test('readout: figures that are missing are left out, and no changes means no lines', () => {
   const d = data({ model: undefined, effort: undefined, changes: undefined, ctx: undefined, limits: [], tokens: NIL, running: false })
   expect(row(d)).toBe('')

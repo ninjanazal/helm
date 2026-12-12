@@ -12,8 +12,9 @@ import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 import { engineMigrateIo, migrateToHelm } from './migrate'
 import { liveAfterBash, liveContext, liveEnd, liveGuard } from './live'
 import { projectRoot } from './root'
+import { HERDR_ID, herdrSection } from './herdr'
 
-const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, TESTING_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
+const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, TESTING_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID, HERDR_ID])
 
 export const FALLBACK_HEADER = 'helm standing instructions (prompt.compose was skipped):'
 
@@ -34,6 +35,7 @@ export async function helmSections($: Ctx): Promise<{ id: string; text: string }
     [PIPELINE_ID, () => pipelineSection($)],
     [KNOWLEDGE_ID, () => knowledgeSection($)],
     [TABLES_ID, () => tablesSection($)],
+    [HERDR_ID, () => herdrSection($)],
   ]
   const texts = await Promise.all(table.map(([, run]) => safe(run)))
   return table.map(([id], i) => ({ id, text: texts[i] ?? '' })).filter(s => s.text)

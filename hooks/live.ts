@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { projectRoot } from './root'
+import { inHerdr } from './herdr'
 import { engineIo } from './task'
 import type { Io } from './task'
 
@@ -219,6 +220,8 @@ const hash = (t: string) => { let h = 5381; for (let i = 0; i < t.length; i++) h
 
 function ctx($: EngineInterface): Promise<Ctx | undefined> {
   ctxP ??= (async () => {
+    // session coordination works inside herdr only; elsewhere every live* call is a no-op
+    if (!(await inHerdr($))) return undefined
     const root = await projectRoot($)
     const cwd = await $.session.cwd().catch(() => undefined)
     const r = await $.process.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { ...(cwd ? { cwd } : {}), timeoutMs: 3000 } as never)
@@ -385,7 +388,7 @@ export type SyncDeps = { sleep?: (ms: number) => Promise<void>; intervalMs?: num
 export async function syncTool($: EngineInterface, args: Record<string, unknown>, deps: SyncDeps = {}): Promise<{ text: string; error?: boolean }> {
   try {
     const c = await ctx($)
-    if (!c) return { text: 'Error: coordination is not available here.', error: true }
+    if (!c) return { text: 'Error: coordination works inside herdr only (HERDR_ENV=1).', error: true }
     const action = String(args.action ?? '')
     const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined
     if (action === 'peers') {

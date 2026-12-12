@@ -13,6 +13,7 @@ import { judgeDue, runJudge } from './judge'
 import type { parseVerdict } from './judge'
 import { agentCard } from './knowledge/agents'
 import { projectRoot } from './root'
+import { inHerdr } from './herdr'
 import { liveBeat, livePeers, liveRefresh, liveState } from './live'
 
 /**
@@ -28,6 +29,7 @@ const state_ = atom({ plugin: 'helm', key: 'deck' } as const, blank(), { shape: 
 let running = false
 /** Repo set up by /setup-matt-pocock-skills; refreshed at session start and on each prompt. */
 let tracker = false
+let herdr = false
 /** The project's agents (<root>/.claude/agents/*.md), read at session start and after an agent is saved. */
 async function refreshAgents($: EngineInterface) {
   const dir = `${await projectRoot($)}/.claude/agents`
@@ -133,6 +135,7 @@ function view(s: DeckState): DeckData {
     drift: driftOf({ ctxPct: pct, local: localTopic(s.taskTerms, s.recent, touchedPaths(s)), turns: s.turns, compactions: s.compactions, judge: s.judge }),
     running,
     tracker,
+    herdr,
     ...livePeersNow(),
   }
 }
@@ -207,6 +210,7 @@ export async function deckStart($: EngineInterface) {
   await quiet(async () => { stored = await $.store.get(await onKey($)) })
   deckIsOn = isDeckOn(stored)
   await quiet(async () => { tracker = await trackerFor($) })
+  await quiet(async () => { herdr = await inHerdr($) })
   await quiet(() => refreshAgents($))
   // /clear and /new fire session.start again: only the newest registration's timers do work.
   const gen = ++tickGen

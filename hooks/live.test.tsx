@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { DEAD_MS, LIVE_FILE, LIVE_TTL_MS, MAX_WAIT_MS, blank, liveAfterBash, liveContext, liveGuard, newlyDirty, parseLive, peersText, porcelainPaths, relIn, resetLive, scan, shownPeers, syncTool, touch, upsert, waitCheck } from './live'
+import { DEAD_MS, LIVE_FILE, LIVE_TTL_MS, MAX_WAIT_MS, blank, liveAfterBash, liveBeat, liveContext, liveGuard, newlyDirty, parseLive, peersText, porcelainPaths, relIn, resetLive, scan, shownPeers, syncTool, touch, upsert, waitCheck } from './live'
 import type { Live, LiveEntry } from './live'
 import { resetRoot } from './root'
 
@@ -100,7 +100,7 @@ const FILE = `/p/.git/${LIVE_FILE}`
 function engine(files: Record<string, string>, clock = { now: NOW }) {
   const $ = {
     session: { cwd: async () => '/p' },
-    process: { run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('--git-common-dir') ? '/p/.git' : argv.includes('--show-toplevel') ? '/p' : '' }) },
+    process: { run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('HERDR_ENV') ? '1' : argv.includes('--git-common-dir') ? '/p/.git' : argv.includes('--show-toplevel') ? '/p' : '' }) },
     fs: { read: async (p: string) => (p in files ? files[p]! : Promise.reject(new Error('ENOENT'))), write: async (p: string, t: string) => { files[p] = t } },
     clock: { now: async () => clock.now },
   } as never
@@ -206,7 +206,7 @@ test('bash: files a Bash call changed are recorded as edited, so a peer is denie
   const files: Record<string, string> = {}
   let status = ' M old.ts\n'
   const { $ } = engine(files)
-  ;(($ as unknown) as { process: { run: (a: string[]) => Promise<unknown> } }).process.run = async (a: string[]) => ({ exitCode: 0, stdout: a.includes('--git-common-dir') ? '/p/.git' : a.includes('--show-toplevel') ? '/p' : a.includes('--porcelain') ? status : '' })
+  ;(($ as unknown) as { process: { run: (a: string[]) => Promise<unknown> } }).process.run = async (a: string[]) => ({ exitCode: 0, stdout: a.includes('HERDR_ENV') ? '1' : a.includes('--git-common-dir') ? '/p/.git' : a.includes('--show-toplevel') ? '/p' : a.includes('--porcelain') ? status : '' })
   await liveGuard($, 'Read', edit('x.ts'))
   status = ' M old.ts\n M gen.ts\n'
   await liveAfterBash($)
@@ -218,7 +218,7 @@ test('no git: sessions still coordinate through a per-folder file under /tmp', a
   fresh()
   const files: Record<string, string> = {}
   const { $ } = engine(files)
-  ;(($ as unknown) as { process: { run: (a: string[]) => Promise<unknown> } }).process.run = async (a: string[]) => (a.includes('--show-toplevel') ? { exitCode: 0, stdout: '/p' } : a[0] === 'git' ? { exitCode: 128, stdout: '' } : { exitCode: 0, stdout: '' })
+  ;(($ as unknown) as { process: { run: (a: string[]) => Promise<unknown> } }).process.run = async (a: string[]) => (a.includes('HERDR_ENV') ? { exitCode: 0, stdout: '1' } : a.includes('--show-toplevel') ? { exitCode: 0, stdout: '/p' } : a[0] === 'git' ? { exitCode: 128, stdout: '' } : { exitCode: 0, stdout: '' })
   expect(await liveGuard($, 'Edit', edit('a.ts'))).toBe(undefined)
   const file = Object.keys(files).find(k => k.startsWith('/tmp/helm-live-'))
   expect(file).toBeDefined()
@@ -230,4 +230,22 @@ test('shownPeers: a peer that stopped refreshing 15 s ago is not shown, though i
   const live: Live = { me: { ...blank(''), at: now }, fresh: { ...blank(''), at: now - 4000, state: 'working' }, ghost: { ...blank(''), at: now - 46_000 } }
   expect(shownPeers(live, 'me', now).map(([k]) => k)).toEqual(['fresh'])
   expect(Object.keys(live).filter(k => k !== 'me' && now - live[k]!.at <= DEAD_MS)).toEqual(['fresh', 'ghost'])
+})
+
+test('outside herdr: nothing is written, the guard lets edits through and sync says it works in herdr only', async () => {
+  resetLive()
+  const files: Record<string, string> = {}
+  const $ = {
+    session: { cwd: async () => '/p' },
+    process: { run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('HERDR_ENV') ? '' : '/p' }) },
+    fs: { read: async () => Promise.reject(new Error('ENOENT')), write: async (p: string, t: string) => { files[p] = t } },
+    clock: { now: async () => NOW },
+  } as never
+  await liveBeat($, 'x')
+  expect(await liveGuard($, 'Edit', { file_path: '/p/a.ts' })).toBeUndefined()
+  expect(await liveContext($)).toBe('')
+  expect(Object.keys(files)).toEqual([])
+  const r = await syncTool($, { action: 'peers' })
+  expect(r.error).toBe(true)
+  expect(r.text).toContain('herdr')
 })

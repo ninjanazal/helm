@@ -103,6 +103,6 @@ test('sync: the tool is registered with peers, signal and wait, and a bad action
   const calls: { name: string; inputSchema: { properties: { action: { enum: string[] } } } }[] = []
   await registerHelmTools({ tool: { register: async (t: never) => { calls.push(t) } } } as never)
   expect(calls.find(c => c.name === 'sync')?.inputSchema.properties.action.enum).toEqual(['peers', 'signal', 'wait'])
-  const r = await handleHelmTool({ session: { cwd: async () => '/p' }, process: { run: async () => ({ exitCode: 0, stdout: '/p/.git' }) }, fs: { read: async () => { throw new Error('x') }, write: async () => undefined }, clock: { now: async () => 1 } } as never, 'mcp__helm__sync', { action: 'bogus' })
+  const r = await handleHelmTool({ session: { cwd: async () => '/p' }, process: { run: async (a: string[]) => ({ exitCode: 0, stdout: a.includes('HERDR_ENV') ? '1' : '/p/.git' }) }, fs: { read: async () => { throw new Error('x') }, write: async () => undefined }, clock: { now: async () => 1 } } as never, 'mcp__helm__sync', { action: 'bogus' })
   expect(r).toEqual({ deny: 'Error: action is one of peers, signal, wait.' })
 })

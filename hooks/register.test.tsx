@@ -3,6 +3,7 @@ import { LEAN_ID } from './lean'
 import { CALM_ID } from './calm'
 import { TESTING_ID } from './testing'
 import { PIPELINE_ID } from './pipeline'
+import { HERDR_ID } from './herdr'
 import { helmIsOn } from './deck'
 import { resetLive } from './live'
 import { resetRoot } from './root'
@@ -140,7 +141,7 @@ test('tool.call: an Edit of a file a working peer owns is denied and never reach
   resetRoot()
   const peer = { zzz: { root: '/proj', at: 1, title: 'Build lib', state: 'working', since: 0, waitingOn: [], wants: [], signals: {}, grants: {}, touched: [{ path: 'a.ts', at: 0, edited: true }] } }
   on('session.cwd', () => ({ value: '/proj' }) as never)
-  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: JSON.stringify(e).includes('--git-common-dir') ? '/proj/.git' : '/proj' } }) as never)
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: JSON.stringify(e).includes('HERDR_ENV') ? '1' : JSON.stringify(e).includes('--git-common-dir') ? '/proj/.git' : '/proj' } }) as never)
   on('fs.read', () => ({ value: JSON.stringify(peer) }) as never)
   on('fs.write', () => ({ value: undefined }) as never)
   on('clock.now', () => ({ value: 1 }) as never)
@@ -151,4 +152,18 @@ test('tool.call: an Edit of a file a working peer owns is denied and never reach
   expect(reached).toEqual([])
   await $.tool.call({ tool: 'Read', file_path: '/proj/a.ts' } as never)
   expect(reached).toEqual(['Read'])
+})
+
+test('prompt.compose: the herdr pointer is in the prompt only when HERDR_ENV is 1', async ($, on) => {
+  let env = ''
+  on('prompt.compose', (_, e) => ({ sections: (e as { sections: unknown[] }).sections }) as never)
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('fs.read', () => { throw new Error('boom') })
+  on('store.get', () => ({ value: undefined }) as never)
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: JSON.stringify(e).includes('HERDR_ENV') ? env : '' } }) as never)
+  const sections = async () => ((await $.prompt.compose({ promptModel: 'opus-5-5', outputStyle: null, tools: [], traits: [], surfaces: [], sections: [] } as never)) as { sections: { id: string; text: string }[] }).sections
+  expect((await sections()).map(s => s.id)).not.toContain(HERDR_ID)
+  env = '1\n'
+  const s = (await sections()).find(x => x.id === HERDR_ID)
+  expect(s?.text).toContain('herdr --skill')
 })

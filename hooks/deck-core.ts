@@ -22,6 +22,8 @@ export type DeckData = {
   /** Other live sessions in this folder, and the titles this session waits for (see live.ts). */
   peers?: { title: string; state: string }[]
   waitingOn?: string[]
+  /** The session runs inside herdr (see herdr.ts). */
+  herdr?: boolean
   task?: string
   /** A short name for the task, shown in place of the prompt. */
   title?: string
@@ -131,10 +133,10 @@ export function petFace(running: boolean, ctx: number | undefined, frame: number
 
 /**
  * The one-row band under the prompt: icon + figure for model and effort, lines added and removed, context, 5h and
- * week usage, total tokens, and what else is at work (other sessions in this folder, running sub agents), the pet at
+ * week usage, total tokens, and what else is at work (other sessions in this folder, running sub agents, herdr when detected), the pet at
  * the far right. Categories sit apart (model | lines | usage | tokens | at work), their figures close. Labels are dim,
  * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. A thin rule fills the
- * space before the pet. When `w` is short the tokens go first, then the week, agents, sessions and the model; the pet
+ * space before the pet. When `w` is short the tokens go first, then herdr, the week, agents, sessions and the model; the pet
  * stays; the rest is clipped.
  */
 export function readout(d: DeckData, w: number, frame = 0): Line {
@@ -163,12 +165,13 @@ export function readout(d: DeckData, w: number, frame = 0): Line {
     { key: 'tok', group: 3, line: total > 0 ? [ico('Σ'), { t: fmtTok(total), c: 'subtle' }, { t: ' tok', d: true }] : undefined },
     { key: 'agents', group: 4, line: agents > 0 ? [ico('⌬', 'claude'), { t: `${agents} agent${agents > 1 ? 's' : ''}`, c: 'claude', b: true }] : undefined },
     { key: 'peers', group: 4, line: peers.length ? [ico('⇄', busy ? 'claude' : 'subtle'), { t: `${peers.length + 1} sessions`, c: busy ? 'claude' : undefined, b: busy, d: !busy }] : undefined },
+    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }] : undefined },
   ]
   const shown = items.filter(i => i.line)
   const join = (xs: typeof shown): Line => xs.flatMap((x, i) => (i ? [{ t: x.group === xs[i - 1]!.group ? '  ' : '     ' }, ...x.line!] : x.line!))
   const pet = petFace(d.running, ctx, frame)
   const room0 = w - [...pet.t].length - 2
-  for (const key of ['tok', 'wk', 'agents', 'peers', 'model']) {
+  for (const key of ['tok', 'herdr', 'wk', 'agents', 'peers', 'model']) {
     if (len(join(shown)) <= room0) break
     const i = shown.findIndex(x => x.key === key)
     if (i >= 0) shown.splice(i, 1)
