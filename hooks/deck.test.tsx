@@ -129,22 +129,18 @@ test('task: untitled shows naming task… and never the prompt text', () => {
   expect(body({ title: undefined, task: undefined, taskAt: undefined }, 42).join('\n')).toContain('your next prompt becomes the task')
 })
 
-test('task: box rows are boxed, columns fit, calm is centred, no box under 40', () => {
+test('task: box rows are boxed, columns fit, calm shares the grid, no box under 40', () => {
   const all = { lean: 'full', testing: 'thorough', model: 'sonnet-5-5', advisorModel: 'opus', calm: 'on' } as const
   const wide = body(all, 80)
   expect(wide.some(l => l.includes('lean ▰▰ full') && l.includes('testing ▰▰ thorough'))).toBe(true)
-  expect(wide.some(l => l.includes('advisor opus'))).toBe(true)
-  const calm = wide.find(l => l.includes('calm'))!
-  const m = /^ │( *)calm ▰ on( *)│$/.exec(calm)!
-  expect(Math.abs(m[1]!.length - m[2]!.length)).toBeLessThanOrEqual(1)
+  expect(wide.some(l => l.includes('advisor opus') && l.includes('calm ▰ on'))).toBe(true)
+  expect(wide.join('\n')).not.toContain(' =')
   expect(wide.some(l => l.includes('─────') && !l.includes('╭') && l.includes('─'.repeat(10)))).toBe(true)
   const one = body(all, 42)
   expect(one.some(l => l.includes('calm ▰ on') && l.includes('│'))).toBe(true)
   const narrow = body(all, 30)
   expect(narrow.some(l => /[╭╮│╰╯]/.test(l))).toBe(false)
-  const nc = narrow.find(l => l.includes('calm'))!
-  const lp = nc.length - nc.trimStart().length
-  expect(Math.abs(lp - (30 - lp - nc.trim().length))).toBeLessThanOrEqual(1)
+  expect(narrow.some(l => l.includes('calm ▰ on'))).toBe(true)
   expect(body({ lean: undefined }, 80).some(l => l.includes('lean'))).toBe(false)
   for (const w of [24, 30, 39, 40, 42, 60, 80]) for (const l of body({ ...all, delegated: 100, advisorModel: 'haiku' }, w)) expect([...l].length).toBeLessThanOrEqual(w)
 })

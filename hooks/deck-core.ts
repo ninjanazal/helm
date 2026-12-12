@@ -397,7 +397,7 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const narrow = w < 40
   const spinner = d.running ? SPIN[frame % SPIN.length]! : undefined
 
-  // task: the title, the stats, the branch, then a rounded box with model + effort, the mode bars (two columns when they fit) and calm centred last
+  // task: the title, the stats, the branch, then a rounded box with model + effort, the mode bars, calm included (two columns when they fit)
   const centre = (l: Line): Line => { const p = (w - len(l)) >> 1; return p > 0 ? [{ t: ' '.repeat(p) }, ...l] : l }
   const ph = d.phase ?? { kind: 'idle' as const }
   const goal: Line = d.title
@@ -423,10 +423,11 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     const name = d.advisorModel.replace(/^claude-/, '').replace(/-\d{8}$/, '')
     const a = modelRank(d.advisorModel), m = modelRank(d.model)
     const chip: Line = [{ t: 'advisor ', d: true }, { t: name, b: true }]
-    if (a !== undefined && m !== undefined) chip.push(a < m ? { t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true } : a === m ? { t: ' =', d: true } : { t: '' })
+    if (a !== undefined && m !== undefined && a < m) chip.push({ t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true })
     modes.push(chip)
   }
-  // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one), calm centred alone
+  if (d.calm) modes.push(choice('calm', ['off', 'on'], d.calm))
+  // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one)
   const iw = narrow ? w : w - 6
   const mid = (l: Line): Line => { const c = clip(l, iw); const p = (iw - len(c)) >> 1; return padTo([{ t: ' '.repeat(p) }, ...c], iw) }
   const colW = (c: number, n: number) => Math.max(0, ...modes.filter((_, i) => i % n === c).map(len))
@@ -435,12 +436,11 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const gridPad = ' '.repeat(Math.max(0, (iw - (col1 + (col2 ? 2 + col2 : 0))) >> 1))
   const inner: Line[] = []
   if (modelRow.length) inner.push(mid(modelRow))
-  if (modelRow.length && (modes.length || d.calm) && !narrow) inner.push([{ t: '─'.repeat(iw), c: 'subtle' }])
+  if (modelRow.length && modes.length && !narrow) inner.push([{ t: '─'.repeat(iw), c: 'subtle' }])
   for (let i = 0; i < modes.length; i += cols) {
     const row = modes.slice(i, i + cols)
     inner.push(padTo([{ t: gridPad }, ...(row.length > 1 ? [...padTo(row[0]!, col1), { t: '  ' }, ...row[1]!] : row[0]!)], iw))
   }
-  if (d.calm) inner.push(mid(choice('calm', ['off', 'on'], d.calm)))
   const box: Line[] = narrow || !inner.length ? inner
     : [[{ t: ' ╭' + '─'.repeat(iw + 2) + '╮', c: 'subtle' }], ...inner.map(l => [{ t: ' │ ', c: 'subtle' }, ...l, { t: ' │', c: 'subtle' }]), [{ t: ' ╰' + '─'.repeat(iw + 2) + '╯', c: 'subtle' }]]
   const items: Line[] = []
