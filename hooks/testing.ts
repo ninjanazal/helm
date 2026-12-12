@@ -54,7 +54,7 @@ export async function testingSection($: EngineInterface): Promise<string> {
   return testingText(await readLevel($))
 }
 
-/** The /helm:testing action: report, or set the stored level. */
+/** The testing mode action: report, or set the stored level. */
 export async function testingSet($: EngineInterface, arg: unknown): Promise<string> {
   const want = asLevel(arg)
   const cur = await readLevel($)

@@ -64,7 +64,7 @@ export function removeSpec(s: Spec[], ref: string): { specs: Spec[]; removed?: S
 
 /** Status board: one numbered line per spec (numbers match `remove <n>`). */
 export function formatChecklist(specs: Spec[]): string {
-  if (!specs.length) return 'no specs · add with /helm:specs <text>'
+  if (!specs.length) return 'no specs · add with the knowledge spec action'
   return specs.map((x, i) => {
     const t = oneLine(x.text)
     return `○ ${i + 1}. ${x.name ? `${x.name} [doc]` : t.length > 60 ? `${t.slice(0, 59)}…` : t}`

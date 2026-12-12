@@ -11,7 +11,7 @@ import { tableTool } from './tables'
 import { syncTool } from './live'
 
 /**
- * helm's tools. Each /helm:<verb> skill calls one of these and shows its text as is: the tool does the work,
+ * helm's tools. Each helm skill that needs one calls these and shows its text as is: the tool does the work,
  * so the outcome never depends on how the model reads the request.
  */
 

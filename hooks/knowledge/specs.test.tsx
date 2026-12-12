@@ -31,6 +31,6 @@ test('specs: text clamped to 200, trailing [doc] stripped, name colon becomes da
 
 test('specs: checklist board', () => {
   expect(formatChecklist([{ name: 'interface-taste', text: 'x' }, { text: 'fix before commit' }])).toBe('○ 1. interface-taste [doc]\n○ 2. fix before commit')
-  expect(formatChecklist([])).toBe('no specs · add with /helm:specs <text>')
+  expect(formatChecklist([])).toBe('no specs · add with the knowledge spec action')
   expect(formatChecklist([{ text: 'a'.repeat(80) }])).toBe(`○ 1. ${'a'.repeat(59)}…`)
 })
