@@ -33,6 +33,7 @@ test('herdrTabName: renames only inside herdr with a title and a tab id, never t
   expect(await run(true, 'w:t1', '  ')).toEqual([])
   expect(await run(true, 'w:t1', undefined)).toEqual([])
   expect(await run(true, '', 'Fix login')).toEqual([])
-  expect(await run(true, 'w:t1\n', 'Fix login')).toEqual([['herdr', 'tab', 'rename', 'w:t1', 'Fix login']])
+  expect(await run(true, 'w:t1\n', 'Fix login')).toEqual([['herdr', 'tab', 'rename', 'w:t1', '🤖 Fix login']])
+  expect(await run(true, 'w:t1', '🤖 Fix login')).toEqual([['herdr', 'tab', 'rename', 'w:t1', '🤖 Fix login']])
   expect(await run(true, 'w:t1', 'Fix login', true)).toHaveLength(1)
 })

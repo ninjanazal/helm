@@ -10,6 +10,7 @@ import { readLevel as readTesting } from './testing'
 import { readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
+import { runTitle } from './title'
 import type { parseVerdict } from './judge'
 import { agentCard } from './knowledge/agents'
 import { projectRoot } from './root'
@@ -238,8 +239,9 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     if (e.command || cmd.startsWith('/')) return
     const t = [...terms(e.text)]
     let named: string | undefined
+    let auto: number | undefined
     await set($, s => {
-      if (!s.task) { named = s.title ?? autoTitle(e.text.trim().split('\n')[0]!); return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), title: s.title ?? autoTitle(e.text.trim().split('\n')[0]!), taskAt: now, taskTerms: t, recent: [] } }
+      if (!s.task) { named = s.title ?? autoTitle(e.text.trim().split('\n')[0]!); if (!s.title) auto = now; return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), title: s.title ?? autoTitle(e.text.trim().split('\n')[0]!), taskAt: now, taskTerms: t, recent: [] } }
       // a prompt of fewer than 3 content terms is chatter: it never counts as drift
       const recent = t.length >= 3 ? [...s.recent, t].slice(-3) : s.recent
       const touched = touchedPaths(s)
@@ -249,6 +251,7 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
       return after - before > 0.25 && after > 0.6 ? addFeed(s2, { kind: 'topic', text: e.text.trim().slice(0, 40), tone: 'warn' }, now) : s2
     })
     if (named) void herdrTabName($, named)
+    if (named && auto !== undefined) void maybeTitle($, e.text, auto, named)
     if (t.length >= 3) lastAsks = [...lastAsks, e.text.trim().replace(/\s+/g, ' ').slice(0, 200)].slice(-3)
     void maybeJudge($)
   })
@@ -418,6 +421,21 @@ export async function deckSet($: EngineInterface, isOn: boolean): Promise<string
   return isOn ? 'Deck on.' : 'Deck off.'
 }
 
+/** What a finished title call does to the state: the summary replaces the heuristic title only if the task was not re-anchored (taskAt) and the title is still the heuristic one. */
+export function applyTitle(s: DeckState, t: string | undefined, at: number | undefined, heuristic: string): DeckState {
+  return !t || s.taskAt !== at || s.title !== heuristic ? s : { ...s, title: t }
+}
+
+/** Asks haiku for a summarizing title in the background and swaps it in for the heuristic one; a failed or stale call changes nothing. */
+async function maybeTitle($: EngineInterface, text: string, at: number, heuristic: string) {
+  await quiet(async () => {
+    const t = await runTitle($, text)
+    let applied = false
+    await set($, s => { const n = applyTitle(s, t, at, heuristic); applied = n !== s; return n })
+    if (applied) await herdrTabName($, t)
+  })
+}
+
 /** The old `open` action: there is no pane to open, so it turns the deck on. */
 export async function deckOpenNow($: EngineInterface): Promise<string> {
   return deckSet($, true)
@@ -428,7 +446,9 @@ export async function deckTask($: EngineInterface, text?: string, title?: string
   const now = await $.clock.now()
   if (text?.trim()) { lastTry = undefined; lastAsks = [] }
   await set($, s => ({ ...anchorTask(s, text, title, now), check }))
-  void herdrTabName($, titleOf(title) ?? (text?.trim() ? autoTitle(text.trim()) : undefined))
+  const name = titleOf(title) ?? (text?.trim() ? autoTitle(text.trim()) : undefined)
+  void herdrTabName($, name)
+  if (text?.trim() && !titleOf(title) && name) void maybeTitle($, text, now, name)
   return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }
 

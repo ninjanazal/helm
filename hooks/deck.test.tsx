@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { COMMIT_RE, anchorTask, titleOf, addSkill, skillCommand, suggestSkills, keepLimits, petFace, fmtDur, addCtx, addFive, agentDone, agentStep, applyStep, applyTodo, bar, isDeckOn, drift, driftOf, localTopic, len, paceToLimit, readout, terms, topicShift, verdict, migrateNotes } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
-import { applyJudge } from './deck'
+import { applyJudge, applyTitle } from './deck'
 import type { DeckState } from '../types'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -525,4 +525,33 @@ test('band: above the prompt only off the terminal, where StatusLine is never ra
   expect(await term.find({ type: 'Text', text: /ctx/ })).toBeUndefined()
   expect((await term.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
   await term.unmount()
+})
+
+test('applyTitle: the summary replaces the heuristic title; a re-anchored task, an explicit title or no reply keep what is there', () => {
+  const b = base({ title: 'Fix grid' })
+  expect(applyTitle(b, 'Repair grid layout', 7, 'Fix grid').title).toBe('Repair grid layout')
+  expect(applyTitle(b, undefined, 7, 'Fix grid')).toBe(b)
+  expect(applyTitle(base({ title: 'Fix grid', taskAt: 8 }), 'Repair grid layout', 7, 'Fix grid').title).toBe('Fix grid')
+  expect(applyTitle(base({ title: 'Mine' }), 'Repair grid layout', 7, 'Fix grid').title).toBe('Mine')
+})
+
+test('title wiring: haiku is asked for a summary only when no explicit title is given, and never overwrites one', async ($, on) => {
+  const asked: string[] = []
+  mock.clock(on, { now: Date.UTC(2026, 10, 22, 10, 0) })
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('session.usage', () => ({ value: { context: { window: 200000 }, rateLimits: [] } }) as never)
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('process.run', (_, e) => {
+    const argv = JSON.stringify(e)
+    if (argv.includes('Summarize this coding request')) { asked.push(argv); return { value: { exitCode: 0, stdout: 'Summarized grid fix', stderr: '' } } as never }
+    return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
+  })
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'task', text: 'Fix the grid snapping bug', title: 'My title' } as never)
+  await flush()
+  expect(asked.length).toBe(0)
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'task', text: 'Fix the grid snapping bug' } as never)
+  await flush()
+  expect(asked.length).toBe(1)
 })
