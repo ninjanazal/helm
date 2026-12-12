@@ -1,4 +1,4 @@
-import { helmIsOn, liveSync, deckCleared, deckData, deckMeasure, deckMigrated, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
+import { helmIsOn, liveSync, deckData, deckMeasure, deckMigrated, deckPrompt, deckStart, deckStep, deckTool, deckTurnDone, registerDeck } from './deck'
 import type { Register } from 'claude-code'
 import { leanText, readLevel, LEAN_ID } from './lean'
 import { calmText, readLevel as readCalm, CALM_ID } from './calm'
@@ -79,7 +79,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     await knowledgeSessionEnd($).catch(() => {})
     await liveEnd($)
-    if (e.reason === 'clear') { fallback.sentAtCompactions = undefined; deckCleared($) }
+    if (e.reason === 'clear') fallback.sentAtCompactions = undefined
     return r
   }).catch(($, e, next) => next(e))
 
@@ -92,7 +92,6 @@ export const register: Register = (on, options) => {
     await registerHelmTools($).catch(() => {})
     await knowledgeSessionStart($).catch(() => {})
     const r = await next(e)
-    deckOpen($)
     void refreshKnowledgeGraph($).catch(() => {})
     return r
   }).catch(($, e, next) => next(e))
@@ -136,7 +135,6 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     if (e.tool.startsWith('mcp__helm__')) {
       const know = e.tool === 'mcp__helm__knowledge'
-      if (know) try { deckToolStart(e) } catch { /* display only */ }
       const mine = await handleHelmTool($, e.tool, toolArgs(e))
       if (mine !== undefined) {
         if (know) try { await deckTool($, e, mine as never) } catch { /* display only */ }
@@ -148,7 +146,6 @@ export const register: Register = (on, options) => {
       const denied = await liveGuard($, e.tool, (a.input ?? a) as Record<string, unknown>)
       if (denied) return { deny: denied } as never
     }
-    deckToolStart(e)
     const res = await next(e)
     await deckTool($, e, res)
     if (e.tool === 'Bash' && helmIsOn()) await liveAfterBash($)

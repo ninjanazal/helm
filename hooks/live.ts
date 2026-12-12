@@ -18,6 +18,8 @@ export const LIVE_TTL_MS = 10 * 60 * 1000
 /** A session that has not refreshed its entry for this long (it does every 5 s) counts as dead: it blocks nobody. */
 export const DEAD_MS = 60 * 1000
 /** The longest a session stays blocked before it is let through. */
+/** A peer shown in the band must have refreshed this recently. */
+const SHOWN_MS = 15 * 1000
 export const MAX_WAIT_MS = 3 * 60 * 1000
 export const LIVE_FILE = 'helm/live.json'
 
@@ -171,6 +173,9 @@ export function waitCheck(live: Live, id: string, name: string | undefined, now:
   if (!blockers.size) return { go: true, grants }
   return { go: false, on: [...blockers.keys()], text: [...blockers.values()].join(', ') }
 }
+
+/** The peers the band counts: only those that refreshed within 15 s (they do every 5 s), so the entry a reload or /clear leaves behind does not show as a second session for up to 60 s. */
+export const shownPeers = (live: Live, id: string, now: number): [string, LiveEntry][] => others(live, id, now).filter(([, p]) => now - p.at <= SHOWN_MS)
 
 /** Live peers (everyone else) for the deck and the prompt. */
 export function others(live: Live, id: string, now: number): [string, LiveEntry][] {
@@ -357,7 +362,7 @@ export async function liveContext($: EngineInterface): Promise<string> {
 
 /** The peers and whom this session waits for, from the last read, for the deck. */
 export function livePeers(now: number): { peers: { title: string; state: State }[]; waitingOn: string[] } {
-  const peers = others(seen, id, now)
+  const peers = shownPeers(seen, id, now)
   const me = seen[id] ?? mine
   return {
     peers: peers.map(([k, p]) => ({ title: label(k, p), state: p.state })),

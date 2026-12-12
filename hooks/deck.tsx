@@ -1,9 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { KnowView } from './deck-core'
 import type { Migrated } from './migrate'
-import { COMMIT_RE, anchorTask, autoTitle, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, migrateNotes, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
-import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
+import { COMMIT_RE, anchorTask, autoTitle, titleOf, migrateNotes, DRIFT_AT, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, agentDone, applyStep, applyTodo, driftOf, isDeckOn, readout, terms, tokenSplit, localTopic, verdict } from './deck-core'
+import type { DeckData, FeedItem, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
 import { readLevel as readCalm } from './calm'
@@ -12,31 +11,23 @@ import { readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
 import type { parseVerdict } from './judge'
-import { knowledgeStats } from './knowledge'
-import type { KnowStats } from './knowledge'
 import { agentCard } from './knowledge/agents'
 import { projectRoot } from './root'
 import { liveBeat, livePeers, liveRefresh, liveState } from './live'
 
 /**
- * The deck pane: the session's health beside the chat. Every figure comes from the engine (session.measure,
- * $.session.usage, turn.step usage, session.compact, tool.call) or git; nothing is invented.
- * It animates only while a turn runs.
+ * The deck: the session's figures, shown as one dim row above the prompt (`readout`). Every figure comes from the
+ * engine (session.measure, $.session.usage, turn.step usage, session.compact, tool.call) or git; nothing is invented.
+ * The row never moves; the state behind it also feeds drift and the skill hints.
  */
 
-const PANE = 'helm-deck'
-const blank = (): DeckState => ({ turns: 0, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], mix: { ...ZERO_MIX } })
-const state_ = atom({ plugin: 'helm', key: 'deck' } as const, blank(), { shape: 'deck-1' })
+const blank = (): DeckState => ({ turns: 0, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [] })
 const frame = atom({ plugin: 'helm', key: 'deckFrame' } as const, 0)
+const state_ = atom({ plugin: 'helm', key: 'deck' } as const, blank(), { shape: 'deck-1' })
 
 let running = false
 /** Repo set up by /setup-matt-pocock-skills; refreshed at session start and on each prompt. */
 let tracker = false
-/** What the main session is doing, for the pipeline; waiting is read at draw time from the pane's props. */
-let phase: Phase = { kind: 'idle' }
-/** The knowledge store's figures and its last read or write, for the strip under the pipeline. */
-let know: KnowView = {}
-async function refreshKnow($: EngineInterface) { know = { ...know, stats: await knowledgeStats($).catch(() => undefined) } }
 /** The project's agents (<root>/.claude/agents/*.md), read at session start and after an agent is saved. */
 async function refreshAgents($: EngineInterface) {
   const dir = `${await projectRoot($)}/.claude/agents`
@@ -55,7 +46,7 @@ let judging = false
 let lastTry: number | undefined
 let lastAsks: string[] = []
 let tickGen = 0
-/** Off (/helm:switch off): no auto-open, no reopen after /clear, no polling. */
+/** Off (/helm:switch off): no band, no polling. */
 let deckIsOn = true
 /** helm as a whole is on: lean mode follows the deck's switch. */
 export const helmIsOn = () => deckIsOn
@@ -156,7 +147,6 @@ export const registerDeck: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (!(e as { agentId?: string }).agentId) {
       running = true
-      phase = { kind: 'thinking' }
       const now = await $.clock.now()
       if (deckIsOn) await quiet(() => liveState($, 'working'))
       await quiet(() => set($, s => ({ ...s, curDone: false, ask: undefined, cur: { ask: s.ask, cost0: s.cost, seq: '', at: now, tok0: totalTok(s), whole: 0, edits: 0 } })))
@@ -177,35 +167,37 @@ export const registerDeck: Register = on => {
   })
 
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const s = await read($, state_)
-    const f = await read($, frame)
-    const cols = e.props.bodyColumns
-    const w = Math.max(24, cols - 2)
-    const now = await $.clock.now()
-    const p: Phase = running && e.props.isPromptCovered ? { kind: 'waiting' } : running ? phase : { kind: 'idle' }
-    const v = { ...view(s), phase: p }
-    const lines = layout(deck(v, w - 1, f, now), w, f, running)
-    const strip = knowStrip({ ...know, mix: s.mix }, now, w - 1, KNOW_ROWS).map(l => [{ t: ' ' }, ...l])
-    const pipe = pipeline(p, f, w - 1, PIPE_ROWS, s.cur && !s.curDone ? totalTok(s) - s.cur.tok0 : 0).map(l => [{ t: ' ' }, ...l])
-    const bodyRows = e.props.placement === 'dock' ? (e.props.scroll?.bodyRows ?? 0) : 0
-    if (bodyRows > 0) {
-      lines.splice(Math.max(0, bodyRows - pipe.length - strip.length))
-      lines.push(...bottomStack({ pipe, strip }, bodyRows - lines.length))
-    } else {
-      lines.push(...pipe, ...strip)
-    }
-    return (
-      <Box flexDirection="column" width={cols} paddingX={1}>
-        {lines.map((l, i) => (
-          <Text key={`d${i}`} wrap="truncate-end">
-            {l.length ? l.map((x, j) => <Text key={`d${i}s${j}`} color={x.bg ? 'inverseText' : x.c} backgroundColor={x.bg} weight={x.b ? 'bold' : undefined} dimColor={x.d} >{x.t}</Text>) : ' '}
-          </Text>
-        ))}
-      </Box>
-    )
+  // The band: one row under the prompt, above the mode label (StatusLine, terminal only); the other surfaces draw it above the prompt.
+  // A statusLine command's own output stays, with the band under it. Off, no room or any failure leaves the footer as it is.
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    if (!deckIsOn || e.props.maxRows < 1) return next(e)
+    try {
+      const band = await bandRow($, e, e.props.columns - 3)
+      if (!band) return next(e)
+      if (e.props.text === null || e.props.isManaged) return band
+      const { Box } = $.ui.resolve(e)
+      return <Box flexDirection="column">{await next(e)}{band}</Box>
+    } catch { return next(e) }
   })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (!deckIsOn || e.props.hasSurvey || e.surface === 'terminal') return next(e)
+    try { return (await bandRow($, e, e.props.bodyColumns - 2)) ?? next(e) } catch { return next(e) }
+  })
+}
+
+/** The band as one row of `w` cells, or undefined when there is nothing to show. */
+async function bandRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], w: number) {
+  const { Box, Text } = $.ui.resolve(e)
+  const line = readout(view(await read($, state_)), Math.max(10, w), await read($, frame))
+  if (!line.length) return undefined
+  return (
+    <Box paddingX={1}>
+      <Text wrap="truncate-end">
+        {line.map((x, j) => <Text key={`b${j}`} color={x.c} weight={x.b ? 'bold' : undefined} dimColor={x.d}>{x.t}</Text>)}
+      </Text>
+    </Box>
+  )
 }
 
 // ── called from register.tsx's own hooks (the engine allows one unmatched hook per event per plugin) ──
@@ -215,47 +207,18 @@ export async function deckStart($: EngineInterface) {
   await quiet(async () => { stored = await $.store.get(await onKey($)) })
   deckIsOn = isDeckOn(stored)
   await quiet(async () => { tracker = await trackerFor($) })
-  await quiet(() => refreshKnow($))
   await quiet(() => refreshAgents($))
   // /clear and /new fire session.start again: only the newest registration's timers do work.
   const gen = ++tickGen
-  $.clock.every(PANE_FRAME_MS, () => void (gen === tickGen && deckIsOn && running && quiet(() => update($, frame, f => f + 1))))
+  // The pet: a frame every 250 ms while a turn runs, one every 1.5 s when idle (each redraws the band).
+  let tick = 0
+  $.clock.every(250, () => void (gen === tickGen && deckIsOn && (running || ++tick % 6 === 0) && quiet(() => update($, frame, f => f + 1))))
   $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => poll($))))
   $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => liveSync($))))
-  // /clear's reset closes panes after session.start returns, so an open right after next(e) can be undone:
-  // reopen a few times once the session has settled (opening an open pane is a no-op).
-  let reopens = 0
-  $.clock.every(600, () => void (gen === tickGen && reopens++ < 4 && deckOpen($)))
   if (deckIsOn) void poll($)
 }
 
-/** Opens the deck once the session has settled: opened before next(e), /clear's reset closes it again. */
-export function deckOpen($: EngineInterface) {
-  if (!deckIsOn) return
-  void quiet(async () => {
-    const r = await $.ui.open({ id: PANE, title: 'Deck' })
-    if (r?.isPlaced) reopenPending = false
-  })
-}
-
-/** Set by /clear until the deck is drawn again; the next prompt retries if the timer could not. */
-let reopenPending = false
-
-/**
- * /clear ends the session (session.end, reason 'clear') and no session.start follows, so deckStart's reopen
- * never runs for it. Reopen from here, now and a few times once the cleared session has settled.
- */
-export function deckCleared($: EngineInterface) {
-  if (!deckIsOn) return
-  reopenPending = true
-  const gen = tickGen
-  let n = 0
-  deckOpen($)
-  $.clock.every(600, () => void (gen === tickGen && reopenPending && n++ < 8 && deckOpen($)))
-}
-
 export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?: true; command?: unknown }) {
-  if (reopenPending) deckOpen($)
   await quiet(async () => { tracker = await trackerFor($) })
   await quiet(async () => {
     if (e.isMeta) return
@@ -333,7 +296,6 @@ export async function deckTurnDone($: EngineInterface, e: { agentId?: string }) 
     return
   }
   running = false
-  phase = { kind: 'idle' }
   const now = await $.clock.now()
   // the cost now, so the turn's share is its own (the 5s poll may lag)
   const cost = await $.session.usage().then(u => u.cost?.usd).catch(() => undefined)
@@ -344,7 +306,6 @@ export async function deckTurnDone($: EngineInterface, e: { agentId?: string }) 
     const done: DeckDone = { n, seq: s.cur.seq, tok: totalTok(s) - s.cur.tok0, ms: now - s.cur.at, ...verdict(s.cur), ask: s.cur.ask, cost: spent }
     return { ...s, turns: n, cost: cost ?? s.cost, curDone: true, history: [...(s.history ?? []), done].slice(-8), ctxSeries: addCtx(s.ctxSeries, s.ctx ? ctxPct(s) : undefined) }
   }))
-  await quiet(() => update($, frame, f => f + 1))
   if (deckIsOn) await quiet(() => liveState($, 'idle'))
 }
 
@@ -374,15 +335,7 @@ export async function deckMeasure($: EngineInterface, e: { context: DeckState['c
   }))
 }
 
-/** A main-session tool call is about to run: the pipeline shows it until it returns. */
-export function deckToolStart(e: { tool: string; agentId?: string }) {
-  if (e.agentId) return
-  const a = e as unknown as Record<string, unknown>
-  phase = toolPhase(e.tool, (a.input ?? a) as Record<string, unknown>)
-}
-
 export async function deckTool($: EngineInterface, e: { tool: string; agentId?: string }, r: unknown) {
-  if (!e.agentId && phase.kind === 'tool') phase = { kind: 'thinking' }
   await quiet(async () => {
     if ((e as { agentId?: string }).agentId) return
     const now = await $.clock.now()
@@ -412,14 +365,9 @@ export async function deckTool($: EngineInterface, e: { tool: string; agentId?: 
       f = { kind: 'note', text: `agent: ${String(input.description ?? '')}`.slice(0, 40) }
     }
     const fp = String(input.file_path ?? input.notebook_path ?? '')
-    const op = knowOp(tool, input)
-    const kind = kindOf(tool, input)
-    if (kind && !err) await set($, s => ({ ...s, mix: { ...(s.mix ?? ZERO_MIX), [kind]: (s.mix?.[kind] ?? 0) + 1 } }))
-    if (op && !err) {
-      know = { ...know, op, at: now }
-      await refreshKnow($)
+    if (tool === 'mcp__helm__knowledge' && !err) {
+          if (input.action === 'agent') await quiet(() => refreshAgents($))
     }
-    if (tool === 'mcp__helm__knowledge' && input.action === 'agent' && !err) await quiet(() => refreshAgents($))
     if (fp && (tool === 'Read' || tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit')) {
       const cwd = (await $.session.cwd().catch(() => '')) ?? ''
       const rel = cwd && fp.startsWith(cwd + '/') ? fp.slice(cwd.length + 1) : fp.split('/').slice(-3).join('/')
@@ -456,28 +404,17 @@ export async function deckTool($: EngineInterface, e: { tool: string; agentId?: 
 
 // ── the helm deck tool's actions ──
 
-/** Turns the deck on or off for this project (remembered) and opens or closes the pane. */
+/** Turns the deck (the band, lean mode and polling) on or off for this project; remembered. */
 export async function deckSet($: EngineInterface, isOn: boolean): Promise<string> {
   deckIsOn = isOn
   await quiet(async () => $.store.set(await onKey($), isOn))
-  if (isOn) {
-    await quiet(async () => { await $.ui.open({ id: PANE, title: 'Deck' }) })
-    void poll($)
-    return 'Deck on.'
-  }
-  reopenPending = false
-  await quiet(async () => { await $.ui.close({ id: PANE }) })
-  return 'Deck off.'
+  if (isOn) void poll($)
+  return isOn ? 'Deck on.' : 'Deck off.'
 }
 
-/** Opens the pane now; an off deck is turned on. */
+/** The old `open` action: there is no pane to open, so it turns the deck on. */
 export async function deckOpenNow($: EngineInterface): Promise<string> {
-  if (!deckIsOn) await deckSet($, true)
-  else {
-    await quiet(async () => { await $.ui.open({ id: PANE, title: 'Deck' }) })
-    void poll($)
-  }
-  return 'Deck opened.'
+  return deckSet($, true)
 }
 
 /** Re-anchors the task: drift and turn counts start again from it. */

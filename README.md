@@ -4,7 +4,7 @@
 
 helm is a Claude Code plugin:
 
-- **Deck pane:** the session's health beside the chat, in tabs. Task: the goal, model and effort, the lean and testing levels, time, turns, branch, the files changed with lines added and removed vs HEAD, and files edited and read. Session: the drift gauge with its bar and zone word (on task, drifting, start fresh), the context meter with a bar and compaction marks (from 60% it adds a ready `/compact keep: <task>; files …; check …` line), the 5h and week meters with bars and reset countdowns, cost, tokens in and out, and sub-agent tokens. Skills: the skill running now (`▸ name`), a suggested next skill with a short reason (`→ name · why`); suggestions are shown only, never pushed to the model, except retro (marked ⚡), which sends one note per reason; and the last three skills used with their age; hidden when empty. Agents: the workers (running and recently finished sub agents, each with its own tokens and clock) and, under a `created` label, the project's agents from `.claude/agents/` (name, model·effort, first owned file; a mark shows whether a worker of that type ran this session). The section shows even before any sub agent has run, as long as the project has agents. Then the todo list when Claude has one, and the pipeline pills and knowledge strip. Colours follow your theme, light or dark. It animates only while a turn runs.
+- **Usage band:** one row under the prompt, just above the mode label (above the prompt on desktop, VS Code and mobile), no pane. Left to right, each with an icon and each category apart: model and effort; lines added and removed vs HEAD; context %, 5h and week usage %; total tokens (no cost); other sessions in this folder (`⇄`, lit while one is working) and running sub agents (`⌬`). Values are coloured: a % is green, yellow from 70, red from 90. A thin rule fills the space before the pet at the far right, which animates (it works with a spinner while a turn runs, sleeps with `z zZ zZz` when idle, is startled at 70% context and out at 90%). When it is too narrow, tokens go first, then the week, agents, sessions and the model; the pet stays. Behind it helm still tracks drift, the task and skill hints, and sends the retro hint (⚡) as one note per reason.
 - **`/helm:prompt`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved. The repo's check command (a Makefile `check` or `test` target, `npm test`, `cargo test`, `go test ./...` or `pytest`) is detected and added as a `Check:` line.
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. `/helm:lean off` turns it off. Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
 - **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. `/helm:calm off` turns it off.
@@ -80,9 +80,9 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 
 ## 🧭 Deck
 
-- `/helm:switch` opens the pane; `/helm:switch on|off` turns helm (the deck and lean mode) on or off for the project; off survives `/clear` and new sessions. Each approved `/helm:prompt` re-anchors the task and resets drift.
-- Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. From 0.50 the Session gauge reads drifting; 0.70 suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
-- Every number comes from the engine or git; cost is the engine's own estimate.
+- `/helm:switch on|off` turns helm (the band and lean mode) on or off for the project; off survives `/clear` and new sessions. Each approved `/helm:prompt` re-anchors the task and resets drift.
+- Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. Drift is not drawn; at 0.70 helm suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
+- Every number comes from the engine or git.
 
 ## 🤝 Coordinating sessions
 
@@ -98,7 +98,7 @@ Several sessions in one folder coordinate instead of colliding. Nothing to set u
 
 | Command | What it does |
 | --- | --- |
-| `/helm:switch [on \| off]` | Turn helm on or off for this project (deck pane and lean mode) |
+| `/helm:switch [on \| off]` | Turn helm on or off for this project (usage band and lean mode) |
 | `/helm:prompt <request>` | The one to work with: give it a task, it builds a complete prompt, and once you approve, "go" runs it |
 | `/helm:lean [on \| off \| lite \| full]` | Lean mode, on by default: fewer output tokens (answer first, no recap, smallest complete change) without dropping checks. Pin per project with `.claude/helm/lean` |
 | `/helm:calm [on \| off]` | Calm mode, on by default: the model leads with the next action, numbers steps, parks tangents in one line and names finished steps. `off` (or "stop calm") turns it off; applies from the next session, `/clear` or compaction. Pin per project with `.claude/helm/calm` |

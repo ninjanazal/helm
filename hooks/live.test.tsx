@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { DEAD_MS, LIVE_FILE, LIVE_TTL_MS, MAX_WAIT_MS, blank, liveAfterBash, liveContext, liveGuard, newlyDirty, parseLive, peersText, porcelainPaths, relIn, resetLive, scan, syncTool, touch, upsert, waitCheck } from './live'
+import { DEAD_MS, LIVE_FILE, LIVE_TTL_MS, MAX_WAIT_MS, blank, liveAfterBash, liveContext, liveGuard, newlyDirty, parseLive, peersText, porcelainPaths, relIn, resetLive, scan, shownPeers, syncTool, touch, upsert, waitCheck } from './live'
 import type { Live, LiveEntry } from './live'
 import { resetRoot } from './root'
 
@@ -223,4 +223,11 @@ test('no git: sessions still coordinate through a per-folder file under /tmp', a
   const file = Object.keys(files).find(k => k.startsWith('/tmp/helm-live-'))
   expect(file).toBeDefined()
   expect(Object.keys(parseLive(files[file!]))).toHaveLength(1)
+})
+
+test('shownPeers: a peer that stopped refreshing 15 s ago is not shown, though it still counts as live for 60 s', () => {
+  const now = 1_000_000
+  const live: Live = { me: { ...blank(''), at: now }, fresh: { ...blank(''), at: now - 4000, state: 'working' }, ghost: { ...blank(''), at: now - 46_000 } }
+  expect(shownPeers(live, 'me', now).map(([k]) => k)).toEqual(['fresh'])
+  expect(Object.keys(live).filter(k => k !== 'me' && now - live[k]!.at <= DEAD_MS)).toEqual(['fresh', 'ghost'])
 })
