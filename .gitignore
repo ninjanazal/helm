@@ -4,7 +4,11 @@
 .dev/
 .claude/teams/*/files/
 .superpowers/
-.claude/helm/*
+.claude/helm/task.md
+.claude/helm/knowledge/sessions/
+.claude/helm/GLOSSARY.md
+.claude/helm/superpowers/
+.claude/helm/old-*/
 __pycache__/
 bench/results.jsonl
 GLOSSARY.md

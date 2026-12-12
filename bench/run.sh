@@ -1,18 +1,18 @@
 #!/bin/sh
 # bench/run.sh: run every task x arm (helm | baseline) x run with headless `claude -p`, check the result, append JSONL rows.
-#   TASKS="a b"  tasks to run (default: all in bench/tasks)      RUNS=3     repeats per task and arm
+#   TASKS="a b"  tasks to run (default: all in bench/tasks)      RUNS=1     repeats per task and arm
 #   MODEL=sonnet model alias or id                               EFFORT=medium
 #   DRY=1        list what would run, call nothing               RESULTS=<file>  (default bench/results.jsonl)
 #   BUDGET=1     max USD per run (claude --max-budget-usd)       CLAUDE=claude   binary (tests point it at a stub)
 # Isolation: both arms use the same flags and a fresh copy of bench/fixture in a temp dir. The only difference is
 # --plugin-dir <repo> in the helm arm. The large-* tasks run on bench/fixture-large (named in the task's `fixture` file).
 # ARMS="helm baseline" by default; add helm-nolean (helm with lean mode pinned off by .claude/helm/lean) to measure lean alone.
-# Both arms enable superpowers (helm's dependency), so the delta is helm alone.
+# Both arms enable helm's dependencies (mattpocock-skills) via the same --settings enabledPlugins, so the delta is helm alone.
 # --setting-sources project + --strict-mcp-config keep user settings, plugins
 # and MCP servers out of both arms; --no-session-persistence keeps your ~/.claude free of bench sessions.
 
 B=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$B")
-RUNS=${RUNS:-3}; MODEL=${MODEL:-sonnet}; EFFORT=${EFFORT:-medium}; BUDGET=${BUDGET:-1}
+RUNS=${RUNS:-1}; MODEL=${MODEL:-sonnet}; EFFORT=${EFFORT:-medium}; BUDGET=${BUDGET:-1}
 ARMS=${ARMS:-helm baseline}; RESULTS=${RESULTS:-$B/results.jsonl}; CLAUDE=${CLAUDE:-claude}
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
@@ -56,7 +56,7 @@ one() { # one <task> <arm> <run>
   (cd "$P/work" && ${BENCH_TIMEOUT:+timeout $BENCH_TIMEOUT} "$CLAUDE" -p "$(cat "$B/tasks/$task/prompt.md")" --output-format json \
     --model "$MODEL" --effort "$EFFORT" --max-budget-usd "$BUDGET" \
     --setting-sources project --strict-mcp-config --no-session-persistence \
-    --settings '{"enabledPlugins":{"superpowers@claude-plugins-official":true}}' \
+    --settings '{"enabledPlugins":{"mattpocock-skills@claude-plugins-official":true}}' \
     --permission-mode acceptEdits --allowedTools "$tools" \
     ${plugin:+--plugin-dir "$plugin"} < /dev/null > "$P/out.json" 2> "$P/err.txt")
   rc=$?

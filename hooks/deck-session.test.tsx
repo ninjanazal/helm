@@ -82,3 +82,13 @@ test('with a title and drift 0.9 there is no title, Drifting or arrow row', () =
     expect(r.includes('Refactor the parser')).toBe(false)
   }
 })
+
+test('compact hint: from 60% context, a ready /compact line with the task, edited files and check', () => {
+  const at = (percent: number, x: Partial<DeckData> = {}) => text(sessionRows({ ...full({ ctx: { tokens: 1, window: 100, percent } }), title: 'Fix the bug', check: 'make check',
+    touched: [{ path: 'src/a.ts', edited: true }, { path: 'src/read.ts', edited: false }, { path: 'lib/b.ts', edited: true }], ...x } as never, 80, NOW))
+  expect(at(59).some(r => r.includes('/compact'))).toBe(false)
+  const row = at(60).find(r => r.includes('/compact'))!
+  expect(row).toBe('/compact keep: Fix the bug; files a.ts, b.ts; check make check')
+  expect(at(85, { check: undefined, touched: [] }).find(r => r.includes('/compact'))).toBe('/compact keep: Fix the bug')
+  expect(at(85, { title: undefined, task: undefined, check: undefined, touched: [] }).some(r => r.includes('/compact'))).toBe(false)
+})

@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Commit the staged changes with a Conventional Commits message - a type(scope) subject line and a bulleted body - and no attribution lines. Use only when the person runs /helm:commit or explicitly asks to commit.
+description: Commit staged changes, Conventional Commits, no attribution. Use only on /helm:commit or explicit commit request.
 argument-hint: "[--dry] [hint about the change]"
 ---
 
@@ -12,7 +12,7 @@ Running this skill is the person's request to commit. Do not commit at any other
 - `git status --short` and `git diff --cached`.
 - Nothing staged: show the changed files in one short list and ask in one line whether to stage all of them or which ones. Stage only what they say. Never stage files that likely hold secrets (`.env`, credentials, keys); name them and skip them.
 - Read `git log --oneline -10` to match the repo's scopes and wording.
-- If superpowers is installed, follow its verification-before-completion skill before committing, and, if mattpocock-skills is installed, run mattpocock-skills:code-review first.
+- Run the task's checks first (evidence before claims), and, if mattpocock-skills is installed, run mattpocock-skills:code-review first.
 
 ## 2. Write the message
 ```

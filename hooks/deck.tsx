@@ -1,16 +1,17 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { KnowView } from './deck-core'
-import { COMMIT_RE, anchorTask, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
+import type { Migrated } from './migrate'
+import { COMMIT_RE, anchorTask, autoTitle, titleOf, ZERO_MIX, kindOf, KNOW_ROWS, migrateNotes, DRIFT_AT, PANE_FRAME_MS, PIPE_ROWS, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, knowOp, agentDone, applyStep, applyTodo, deck, driftOf, isDeckOn, bottomStack, knowStrip, layout, pipeline, terms, tokenSplit, toolPhase, localTopic, verdict } from './deck-core'
 import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
 import { readLevel as readCalm } from './calm'
-import { readMode } from './workload'
 import { readLevel as readTesting } from './testing'
-import { readAdvisor, readAdvisorModel } from './advisor'
+import { readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
+import type { parseVerdict } from './judge'
 import { knowledgeStats } from './knowledge'
 import type { KnowStats } from './knowledge'
 import { agentCard } from './knowledge/agents'
@@ -91,16 +92,8 @@ async function poll($: EngineInterface) {
     await set($, s => (s.calm === calm ? s : { ...s, calm }))
   })
   await quiet(async () => {
-    const workload = await readMode($)
-    await set($, s => (s.workload === workload ? s : { ...s, workload }))
-  })
-  await quiet(async () => {
     const testing = await readTesting($)
     await set($, s => (s.testing === testing ? s : { ...s, testing }))
-  })
-  await quiet(async () => {
-    const advisor = await readAdvisor($)
-    await set($, s => (s.advisor === advisor ? s : { ...s, advisor }))
   })
   await quiet(async () => {
     const advisorModel = await readAdvisorModel($)
@@ -261,7 +254,7 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     if (e.command || cmd.startsWith('/')) return
     const t = [...terms(e.text)]
     await set($, s => {
-      if (!s.task) return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), taskAt: now, taskTerms: t, recent: [] }
+      if (!s.task) return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), title: s.title ?? autoTitle(e.text.trim().split('\n')[0]!), taskAt: now, taskTerms: t, recent: [] }
       // a prompt of fewer than 3 content terms is chatter: it never counts as drift
       const recent = t.length >= 3 ? [...s.recent, t].slice(-3) : s.recent
       const touched = touchedPaths(s)
@@ -273,6 +266,13 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     if (t.length >= 3) lastAsks = [...lastAsks, e.text.trim().replace(/\s+/g, ' ').slice(0, 200)].slice(-3)
     void maybeJudge($)
   })
+}
+
+/** What a finished judge call does to the state: a verdict is recorded with the turn it was asked on; no reply only adds a dim note; a re-anchored task (taskAt moved) gets nothing. */
+export function applyJudge(s: DeckState, r: ReturnType<typeof parseVerdict>, at: number | undefined, asked: number, now: number): DeckState {
+  if (s.taskAt !== at) return s
+  if (!r) return addFeed(s, { kind: 'note', text: 'judge: no reply', tone: 'dim' }, now)
+  return addFeed({ ...s, judge: { ...r, turn: asked } }, { kind: 'note', text: `judge: ${r.verdict}`, note: r.why.slice(0, 60), tone: r.verdict === 'on' ? 'good' : 'warn' }, now)
 }
 
 /** Asks the cheap judge whether the work left the task. Async and never blocking; a failed call keeps the local score. */
@@ -288,8 +288,7 @@ async function maybeJudge($: EngineInterface) {
     await quiet(async () => {
       const r = await runJudge($, { task: s0.task!, prompts: lastAsks, targets: touchedPaths(s0).slice(-5) })
       const now = await $.clock.now()
-      if (r) await set($, s => (s.taskAt === at ? addFeed({ ...s, judge: { ...r, turn: asked } }, { kind: 'note', text: `judge: ${r.verdict}`, note: r.why.slice(0, 60), tone: r.verdict === 'on' ? 'good' : 'warn' }, now) : s))
-      else await set($, s => (s.taskAt === at ? addFeed(s, { kind: 'note', text: 'judge: no reply', tone: 'dim' }, now) : s))
+      await set($, s => applyJudge(s, r, at, asked, now))
     })
   } finally { judging = false }
 }
@@ -297,14 +296,14 @@ async function maybeJudge($: EngineInterface) {
 const totalTok = (s: DeckState) => tokenSplit(s.tokens).total
 
 /** One feed note after the legacy move: it moved, it stopped, or both stores exist; and the stray `.claude/helm` folders found. */
-export async function deckMigrated($: EngineInterface, m: { moved: boolean; reason?: string; strays: string[] }) {
-  const text = m.moved ? 'helm data moved to docs/helm' : m.reason === 'both exist' ? 'docs/helm and the old .claude/helm data both exist' : m.reason ? `helm move stopped at ${m.reason}` : ''
+export async function deckMigrated($: EngineInterface, m: Migrated) {
+  const texts = migrateNotes(m)
   const stray = m.strays.length ? `${m.strays.length} stray .claude/helm folder${m.strays.length > 1 ? 's' : ''}` : ''
-  if (!text && !stray) return
+  if (!texts.length && !stray) return
   const now = await $.clock.now()
   await quiet(() => set($, s => {
     let n = s
-    if (text) n = addFeed(n, { kind: 'note', text, tone: 'warn' }, now)
+    for (const text of texts) n = addFeed(n, { kind: 'note', text, tone: 'warn' }, now)
     if (stray) n = addFeed(n, { kind: 'note', text: stray, note: m.strays[0], tone: 'warn' }, now)
     return n
   }))
@@ -464,10 +463,10 @@ export async function deckOpenNow($: EngineInterface): Promise<string> {
 }
 
 /** Re-anchors the task: drift and turn counts start again from it. */
-export async function deckTask($: EngineInterface, text?: string, title?: string): Promise<string> {
+export async function deckTask($: EngineInterface, text?: string, title?: string, check?: string): Promise<string> {
   const now = await $.clock.now()
   if (text?.trim()) { lastTry = undefined; lastAsks = [] }
-  await set($, s => anchorTask(s, text, title, now))
+  await set($, s => ({ ...anchorTask(s, text, title, now), check }))
   return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }
 

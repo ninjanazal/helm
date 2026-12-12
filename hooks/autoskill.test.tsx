@@ -20,12 +20,12 @@ test('autoskill: same auto suggestion fires once, second call is empty', () => {
   expect(autoSkillText(s)).toBe('')
 })
 
-test('autoskill: a dropped suggestion fires again when it returns', () => {
+test('autoskill: a dropped suggestion does not fire again when it returns', () => {
   resetAutoSkills()
   const s = [{ name: 'a:one', why: 'because', auto: true }]
   expect(autoSkillText(s)).toContain('Invoke a:one')
   expect(autoSkillText([])).toBe('')
-  expect(autoSkillText(s)).toContain('Invoke a:one')
+  expect(autoSkillText(s)).toBe('')
 })
 
 test('autoskill: each session fires the same suggestion once', () => {

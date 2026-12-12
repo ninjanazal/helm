@@ -97,6 +97,15 @@ test('query: find matches name and note', () => {
   expect(findNodes(g, 'alpha', 1).length).toBe(1)
 })
 
+test('query: find tokenizes and ranks by matched tokens', () => {
+  const g: Graph = { ...chain, nodes: { 'deck.ts': qn('deck.ts'), 'deck-drift.ts': qn('deck-drift.ts'), 'other.ts': qn('other.ts') } }
+  expect(findNodes(g, 'deck drift').map(n => n.id)).toEqual(['deck-drift.ts', 'deck.ts'])
+  const h: Graph = { ...chain, nodes: { 'deck.ts#a': qn('deck.ts#a', { kind: 'symbol' }), 'deck.ts': qn('deck.ts') } }
+  expect(findNodes(h, 'deck').map(n => n.id)).toEqual(['deck.ts', 'deck.ts#a'])
+  expect(findNodes(g, 'nomatch zzz')).toEqual([])
+  expect(findNodes(g, '   ')).toEqual([])
+})
+
 test('query: format line shape', () => {
   expect(formatSubgraph({ nodes: [], edges: [qe('a.ts', 'b.ts')] })).toBe('a.ts —imports→ b.ts [declared]')
 })

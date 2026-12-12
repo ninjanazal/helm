@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict, migrateNotes } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
+import { applyJudge } from './deck'
+import type { DeckState } from '../types'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
   task: 'Add GDScript support to the parser', title: 'Add GDScript support', taskAt: 0, turns: 12, model: 'opus-5-5', effort: 'medium', branch: 'main', changes: { files: 3, added: 40, removed: 7 },
@@ -127,34 +129,29 @@ test('task: untitled shows naming task… and never the prompt text', () => {
   expect(body({ title: undefined, task: undefined, taskAt: undefined }, 42).join('\n')).toContain('your next prompt becomes the task')
 })
 
-test('task: box rows are boxed, columns fit or fall to one, calm is centred, no box under 40', () => {
-  const all = { lean: 'full', workload: 'always', testing: 'thorough', advisor: 'mid', calm: 'on' } as const
+test('task: box rows are boxed, columns fit, calm shares the grid, no box under 40', () => {
+  const all = { lean: 'full', testing: 'thorough', model: 'sonnet-5-5', advisorModel: 'opus', calm: 'on' } as const
   const wide = body(all, 80)
-  expect(wide.some(l => l.includes('lean ▰▰ full') && l.includes('workload ▰▰ always'))).toBe(true)
-  expect(wide.some(l => l.includes('testing ▰▰ thorough') && l.includes('advisor ▰▱ mid'))).toBe(true)
-  const calm = wide.find(l => l.includes('calm'))!
-  const m = /^ │( *)calm ▰ on( *)│$/.exec(calm)!
-  expect(Math.abs(m[1]!.length - m[2]!.length)).toBeLessThanOrEqual(1)
+  expect(wide.some(l => l.includes('lean ▰▰ full') && l.includes('testing ▰▰ thorough'))).toBe(true)
+  expect(wide.some(l => l.includes('advisor opus') && l.includes('calm ▰ on'))).toBe(true)
+  expect(wide.join('\n')).not.toContain(' =')
   expect(wide.some(l => l.includes('─────') && !l.includes('╭') && l.includes('─'.repeat(10)))).toBe(true)
   const one = body(all, 42)
-  expect(one.some(l => l.includes('lean') && l.includes('workload'))).toBe(false)
   expect(one.some(l => l.includes('calm ▰ on') && l.includes('│'))).toBe(true)
   const narrow = body(all, 30)
   expect(narrow.some(l => /[╭╮│╰╯]/.test(l))).toBe(false)
-  const nc = narrow.find(l => l.includes('calm'))!
-  const lp = nc.length - nc.trimStart().length
-  expect(Math.abs(lp - (30 - lp - nc.trim().length))).toBeLessThanOrEqual(1)
+  expect(narrow.some(l => l.includes('calm ▰ on'))).toBe(true)
   expect(body({ lean: undefined }, 80).some(l => l.includes('lean'))).toBe(false)
   for (const w of [24, 30, 39, 40, 42, 60, 80]) for (const l of body({ ...all, delegated: 100, advisorModel: 'haiku' }, w)) expect([...l].length).toBeLessThanOrEqual(w)
 })
 
-test('task: delegated %, advisor name and the weaker warning still render', () => {
-  const t = (w: number, x: Partial<DeckData>) => body({ advisor: 'mid', workload: 'always', ...x }, w).join('\n')
-  expect(t(80, { tokens: { input: 200, output: 100, cacheRead: 0, cacheWrite: 0 }, delegated: 100 })).toContain('25% delegated')
+test('task: advisor model and the weaker warning render without a level; no workload chip', () => {
+  const t = (w: number, x: Partial<DeckData>) => body(x, w).join('\n')
+  expect(t(80, { tokens: { input: 200, output: 100, cacheRead: 0, cacheWrite: 0 }, delegated: 100 })).not.toContain('delegated')
   expect(t(80, { model: 'sonnet-5-5', advisorModel: 'haiku' })).toContain('⚠ weaker')
-  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).toContain('mid opus')
+  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).toContain('advisor opus')
   expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).not.toContain('⚠')
-  expect(t(80, { model: 'sonnet-5-5' })).not.toContain('mid opus')
+  expect(t(80, { model: 'sonnet-5-5' })).not.toContain('advisor')
 })
 
 test('marquee: fits as is; too long scrolls while running, is cut with … when idle', () => {
@@ -200,6 +197,27 @@ test('agents: one compact row each, running first; the title counts running agen
   expect(rows[0]).toMatch(/^⠋ audit part a · Explore · haiku-5-5 · 12k 1m$/)
   expect(rows[1]).toBe('✔ audit part b · Explore · haiku-5-5 · 12k')
   expect(ag.body[1]![3]!.d).toBe(true)
+})
+
+test('agents: all running workers show, ended ones cap at 4, 12 cards cap at 9 + remainder', () => {
+  const run = Array.from({ length: 6 }, (_, i) => agent(`r${i}`))
+  const ended = Array.from({ length: 3 }, (_, i) => agent(`e${i}`, { endedAt: 3.6e6 - 5000 }))
+  const rows = deck(data({ agents: [...ended, ...run] }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.body.map(l => l.map(s => s.t).join(''))
+  expect(rows.slice(0, 6).every(r => !r.startsWith('✔'))).toBe(true)
+  expect(rows.slice(6, 9).every(r => r.startsWith('✔'))).toBe(true)
+  const cards = Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, owns: [] }))
+  const c = deck(data({ projectAgents: cards }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.body.map(l => l.map(s => s.t).join(''))
+  expect(c.length).toBe(11)
+  expect(c[0]).toBe('created')
+  expect(c[10]).toBe('+3 more')
+})
+
+test('agents: a typed worker shows its card icon after the spinner; untyped unchanged', () => {
+  const secs = deck(data({ agents: [agent('a', { type: 'checker' }), agent('b', { type: undefined })], projectAgents: [{ name: 'checker', icon: '◆', owns: [] }] }), 80, 0, 3.6e6)
+  const body = secs.find(x => x.id === 'agents')!.body
+  expect(body[0]![2]!.t).toBe('◆')
+  expect(body[0]![3]!.t).toBe(' ')
+  expect(body[1]!.map(s => s.t).join('')).toMatch(/^⠋ audit part b · haiku-5-5 · 12k 1m$/)
 })
 
 test('agentTag: general-purpose reads general, other types unchanged, none is empty', () => {
@@ -270,15 +288,6 @@ test('a step is routed: sub-agent tokens go to the agent card, the main total co
   expect(s.model).toBe('opus-5-5')
   expect(s.effort).toBe('high')
   expect(s.agents).toEqual([{ id: 'a1', task: 'audit hooks', type: 'Explore', model: 'haiku-5-5', tokens: 320, steps: 2, startedAt: 10 }])
-})
-
-test('workload chip shows the measured delegated share', () => {
-  const txt = (o: Partial<DeckData>) => deck(data({ workload: 'always', ...o }), 80, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('')).join('\n')
-  expect(txt({})).not.toContain('delegated')
-  expect(txt({ delegated: 0 })).not.toContain('delegated')
-  expect(txt({ tokens: { input: 200, output: 100, cacheRead: 0, cacheWrite: 0 }, delegated: 100 })).toContain('25% delegated')
-  expect(txt({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, delegated: 100 })).toContain('100% delegated')
-  expect(txt({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, delegated: 0 })).not.toContain('NaN')
 })
 
 test('delegated sums every sub-agent step even after old cards are dropped', () => {
@@ -528,22 +537,21 @@ test('suggestSkill: rules a-f, priority, used skills skipped', () => {
   expect(suggestSkill(sg({ feed: [T(1, 'bad')] }), NOW)).toEqual({ name: DB, why: 'tests failing' })
   expect(suggestSkill(sg({ feed: [R(NOW - 5), R(NOW - 4)] }), NOW)).toEqual({ name: DB, why: 'commands failing' })
   expect(suggestSkill(sg({ feed: [R(NOW - 5)] }), NOW)).toBeUndefined()
-  expect(suggestSkill(sg({ feed: [E(5), T(3, 'good')] }), NOW)).toEqual({ name: 'superpowers:verification-before-completion', why: 'edited, not verified' })
-  expect(suggestSkill(sg({ feed: [E(5)] }), NOW)?.why).toBe('edited, not verified')
+  expect(suggestSkill(sg({ feed: [E(5), T(3, 'good')] }), NOW)).toBeUndefined()
+  expect(suggestSkill(sg({ feed: [E(5)] }), NOW)).toBeUndefined()
   // c: pass + uncommitted, unreviewed; d: reviewed after the edit
   const pc = sg({ feed: [E(1), T(3, 'good')], changes: ch })
   expect(suggestSkill(pc, NOW)).toEqual({ name: 'mattpocock-skills:code-review', why: 'checks pass, unreviewed' })
   expect(suggestSkill({ ...pc, skills: [sk('mattpocock-skills:code-review', 0)] }, NOW)?.name).toBe('mattpocock-skills:code-review')
   expect(suggestSkill({ ...pc, skills: [sk('mattpocock-skills:code-review', NOW - 1000)] }, NOW)).toEqual({ name: 'helm:commit', why: 'checks pass, uncommitted' })
   // f
-  expect(suggestSkill(sg({ task: 'x' }), NOW)).toEqual({ name: 'mattpocock-skills:grilling', why: 'new task, not grilled' })
-  expect(suggestSkill(sg({ task: 'x', skills: [{ name: 'helm:prompt', at: 0, via: 'tool' }] }), NOW)).toBeUndefined()
+  expect(suggestSkill(sg({ task: 'x' }), NOW)).toBeUndefined()
   // priority: failing test beats a new task and an edit
   expect(suggestSkill(sg({ task: 'x', feed: [T(1, 'bad')] }), NOW)?.name).toBe(DB)
   expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)] }), NOW)?.why).toBe('tests failing')
   // recently used or running: skipped, falls through to b
   const dbg = { name: DB, at: NOW - 1000, via: 'tool' as const }
-  expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)], skills: [dbg] }), NOW)?.why).toBe('edited, not verified')
+  expect(suggestSkill(sg({ feed: [T(1, 'bad'), E(5)], skills: [dbg] }), NOW)).toBeUndefined()
   expect(suggestSkill(sg({ taskAt: 0, feed: [T(1, 'bad')], skills: [{ ...dbg, at: -1 }] }), NOW)?.why).toBe('tests failing')
   expect(suggestSkill(sg({ feed: [T(1, 'bad')], skills: [{ ...dbg, at: 100 }], running: true, skillsSince: 50 }), NOW)).toBeUndefined()
 })
@@ -569,7 +577,7 @@ test('skills: command names and the history list', () => {
 
 test('deck: skills section sits between session and agents and fits', () => {
   for (const w of [32, 60]) {
-    const on = deck(data({ running: true, skillsSince: 10, agents: [agent('a')], skills: [{ name: 'superpowers:verification-before-completion', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
+    const on = deck(data({ running: true, skillsSince: 10, agents: [agent('a')], skills: [{ name: 'mattpocock-skills:tdd', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
     const ids = on.map(x => x.id)
     expect(ids.indexOf('skills')).toBe(ids.indexOf('session') + 1)
     expect(ids.indexOf('agents')).toBe(ids.indexOf('skills') + 1)
@@ -579,11 +587,6 @@ test('deck: skills section sits between session and agents and fits', () => {
     for (const l of sk.body) expect(len(l)).toBeLessThanOrEqual(w)
   }
   expect(deck(sg(), 46, 0, NOW).some(x => x.id === 'skills')).toBe(false)
-})
-
-test('suggestSkill: a skill used before taskAt does not stop grilling', () => {
-  const old = { name: 'helm:prompt', at: 50, via: 'tool' as const }
-  expect(suggestSkill(sg({ task: 'x', taskAt: 100, skills: [old] }), NOW)?.name).toBe('mattpocock-skills:grilling')
 })
 
 test('suggestSkill: a failing test from before taskAt does not trigger debugging', () => {
@@ -621,46 +624,24 @@ test('session tail: agents item only when delegated > 0', () => {
 
 test('suggestSkills: new rules, priority, cap of 3, auto flags', () => {
   const names = (x: Partial<DeckData>) => suggestSkills(sg(x), NOW).map(r => r.name)
-  expect(suggestSkills(sg({ feed: [E(5)] }), NOW)).toEqual([
-    { name: 'superpowers:verification-before-completion', why: 'edited, not verified', auto: true },
-    { name: 'mattpocock-skills:tdd', why: 'building, no test yet', auto: true },
-  ])
-  expect(names({ feed: [E(5), T(6, 'good')] })).not.toContain('mattpocock-skills:tdd')
+  expect(suggestSkills(sg({ feed: [E(5)] }), NOW)).toEqual([])
+  expect(names({ task: 'x' })).toEqual([])
   const C = { at: 7, kind: 'run' as const, text: 'git commit -m "x"', note: 'commit' }
-  expect(suggestSkills(sg({ feed: [C] }), NOW)).toEqual([{ name: 'mattpocock-skills:pr', why: 'committed, no PR body', auto: true }])
+  expect(suggestSkills(sg({ feed: [C] }), NOW)).toEqual([{ name: 'mattpocock-skills:pr', why: 'committed, no PR body', auto: false }])
   expect(names({ feed: [{ ...C, note: 'exit≠0', tone: 'bad' as const }] })).toEqual([])
-  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'mattpocock-skills:handoff', why: 'context near full', auto: true }, { name: 'retro', why: 'context near full', auto: true }])
+  expect(suggestSkills(sg({ ctx: { window: 100, percent: 80 } }), NOW)).toEqual([{ name: 'retro', why: 'context near full', auto: true }])
   expect(names({ ctx: { window: 100, tokens: 79 } })).toEqual([])
-  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['mattpocock-skills:handoff', 'retro'])
+  expect(names({ ctx: { window: 100, tokens: 90 } })).toEqual(['retro'])
   const all = sg({ feed: [T(1, 'bad'), E(5), C], ctx: { window: 100, percent: 90 } })
-  expect(suggestSkills(all, NOW).map(r => r.name)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
+  expect(suggestSkills(all, NOW).map(r => r.name)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:pr', 'retro'])
 })
 
-test('suggestSkills: auto for every non-helm skill, even tdd at testing light; helm:commit stays manual', () => {
-  const tdd = suggestSkills(sg({ feed: [E(5)], testing: 'light' }), NOW).find(r => r.name === 'mattpocock-skills:tdd')
-  expect(tdd?.auto).toBe(true)
+test('suggestSkills: only retro is auto; every skill is a manual suggestion', () => {
+  expect(suggestSkills(sg({ feed: [T(1, 'bad')] }), NOW).find(r => r.name === 'mattpocock-skills:diagnosing-bugs')?.auto).toBe(false)
   const sk = (name: string, at: number) => ({ name, at, via: 'tool' as const })
-  const T = { at: NOW - 3000, kind: 'test', text: 'make check', tone: 'good' } as DeckData['feed'][number]
-  const commit = suggestSkills(sg({ feed: [T], changes: { files: 1, added: 1, removed: 0 }, skills: [sk('mattpocock-skills:code-review', 1000)] }), NOW).find(r => r.name === 'helm:commit')
+  const pass = { at: NOW - 3000, kind: 'test', text: 'make check', tone: 'good' } as DeckData['feed'][number]
+  const commit = suggestSkills(sg({ feed: [pass], changes: { files: 1, added: 1, removed: 0 }, skills: [sk('mattpocock-skills:code-review', 1000)] }), NOW).find(r => r.name === 'helm:commit')
   expect(commit?.auto).toBe(false)
-})
-
-test('suggestSkills: the testing level gates tdd', () => {
-  const tdd = (testing?: 'off' | 'light' | 'thorough') => suggestSkills(sg({ feed: [E(5)], testing }), NOW).find(r => r.name === 'mattpocock-skills:tdd')
-  expect(tdd('off')).toBeUndefined()
-  expect(tdd('light')?.auto).toBe(true)
-  expect(tdd('thorough')?.auto).toBe(true)
-})
-
-test('suggestSkills: an auto skill that ran since the latest edit is not suggested again', () => {
-  const V = 'superpowers:verification-before-completion'
-  const sk = (at: number) => ({ name: V, at, via: 'tool' as const })
-  const now = 10_000_000
-  const X = now - 2_000_000
-  const edit = { at: X, kind: 'edit' as const, text: 'a.ts' }
-  const names = (x: Partial<DeckData>) => suggestSkills(sg(x), now).map(r => r.name)
-  expect(names({ feed: [edit], skills: [sk(X + 1)] })).not.toContain(V)
-  expect(names({ feed: [edit], skills: [sk(X - 1)] })).toContain(V)
 })
 
 test('suggestSkills: diagnose fires again only on a failing test newer than its last run', () => {
@@ -678,17 +659,16 @@ test('COMMIT_RE matches new commits, not amends', () => {
   expect(COMMIT_RE.test('git status')).toBe(false)
 })
 
-test('handoff ranks after diagnose, before verify and tdd', () => {
+test('context rule ranks after diagnose, before retro', () => {
   const r = suggestSkills(sg({ feed: [T(1, 'bad'), E(5)], ctx: { window: 100, percent: 85 } }), NOW).map(x => x.name)
-  expect(r.slice(0, 3)).toEqual(['mattpocock-skills:diagnosing-bugs', 'mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
-  expect(suggestSkills(sg({ feed: [E(5)], ctx: { window: 100, percent: 85 } }), NOW).map(x => x.name).slice(0, 2)).toEqual(['mattpocock-skills:handoff', 'superpowers:verification-before-completion'])
+  expect(r.slice(0, 3)).toEqual(['mattpocock-skills:diagnosing-bugs', 'retro'])
 })
 
-test('skills section: auto suggestions render ⚡, manual ones →', () => {
-  const rows = deck(sg({ feed: [E(5), { at: 7, kind: 'run' as const, text: 'git commit -m x', note: 'commit' }] }), 80, 0, NOW).find(x => x.id === 'skills')!.body.map(txtOf)
-  expect(rows[0]).toBe('⚡ superpowers:verification-before-completion · auto · edited, not verified')
-  expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:tdd'))).toBe(true)
-  expect(rows.some(r => r.startsWith('⚡ mattpocock-skills:pr · auto · committed'))).toBe(true)
+test('skills section: retro renders ⚡ auto, other suggestions →', () => {
+  const rows = deck(sg({ feed: [E(5), { at: 7, kind: 'run' as const, text: 'git commit -m x', note: 'commit' }], ctx: { window: 100, percent: 90 } }), 80, 0, NOW).find(x => x.id === 'skills')!.body.map(txtOf)
+  expect(rows[0]).toBe('→ mattpocock-skills:pr · committed, no PR body')
+  expect(rows.some(r => r.startsWith('⚡ retro · auto · context near full'))).toBe(true)
+  expect(rows.some(r => r.startsWith('⚡ mattpocock'))).toBe(false)
 })
 
 test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
@@ -719,23 +699,24 @@ test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
 })
 
 test('kindOf: one kind per call, knowledge is not read', () => {
-  expect(kindOf('Read', { file_path: '/r/docs/helm/knowledge/x.md' })).toBe('know')
+  expect(kindOf('Read', { file_path: '/r/.claude/helm/knowledge/x.md' })).toBe('know')
   expect(kindOf('Read', { file_path: 'a.ts' })).toBe('read')
   expect(kindOf('Grep', {})).toBe('find')
   expect(kindOf('Bash', { command: 'make test' })).toBe('test')
   expect(kindOf('Bash', { command: 'ls' })).toBe('run')
   expect(kindOf('mcp__helm__knowledge', { action: 'graph' })).toBe('know')
   expect(kindOf('Agent', {})).toBeUndefined()
-  expect(kindOf('Bash', { command: 'cat docs/helm/index.md' })).toBe('know')
+  expect(kindOf('Bash', { command: 'cat .claude/helm/knowledge/index.md' })).toBe('know')
 })
 
 test('knowOp: classifies knowledge tool and file reads', () => {
   expect(knowOp('mcp__helm__knowledge', { action: 'add' })).toBe('write')
   expect(knowOp('mcp__helm__knowledge', { action: 'status' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/docs/helm/knowledge/index.md' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/GLOSSARY.md' })).toBe('read')
+  expect(knowOp('Read', { file_path: '/p/.claude/helm/knowledge/index.md' })).toBe('read')
+  expect(knowOp('Read', { file_path: '/p/.claude/helm/GLOSSARY.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'cat .claude/helm/knowledge/vision.md' })).toBe('read')
   expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
-  expect(knowOp('Bash', { command: 'cat docs/helm/index.md' })).toBe('read')
+  expect(knowOp('Bash', { command: 'cat .claude/helm/knowledge/index.md' })).toBe('read')
   expect(knowOp('Bash', { command: 'grep -n x GLOSSARY.md' })).toBe('read')
   expect(knowOp('Bash', { command: 'ls' })).toBeUndefined()
   expect(knowOp('Bash', { command: 'grep foo src/a.ts' })).toBeUndefined()
@@ -754,7 +735,7 @@ test('anchorTask: text re-anchors drift, a title alone only names, a title is at
   const re = anchorTask(s0, 'redesign the deck pane', 'Redesign deck', 9)
   expect([re.taskAt, re.turns, re.recent, re.title]).toEqual([9, 0, [], 'Redesign deck'])
   expect(re.taskTerms).toEqual([...terms('redesign the deck pane')])
-  expect(anchorTask(s0, 'new text', undefined, 9).title).toBe(undefined)
+  expect(anchorTask(s0, 'please fix the login bug in auth module', undefined, 9).title).toBe('fix login bug auth module')
   expect(anchorTask(s0, '', '', 9)).toBe(s0)
   expect(anchorTask({ ...s0, judge: { verdict: 'fresh' as const, why: 'x', turn: 1 } }, 'new text', undefined, 9).judge).toBe(undefined)
   expect(titleOf('x'.repeat(60))).toBe('x'.repeat(40))
@@ -777,18 +758,96 @@ test('agents: project cards show with no workers, a created row, and the meta co
   expect(ag.meta).toBe('2 created')
   const rows = ag.body.map(l => l.map(s => s.t).join(''))
   expect(rows).toContain('created')
-  expect(rows.some(r => r.startsWith('○ bench'))).toBe(true)
-  expect(rows.some(r => r.startsWith('○ plugin-dev'))).toBe(true)
+  expect(rows.some(r => r.startsWith('○ ◇ bench'))).toBe(true)
+  expect(rows.some(r => r.startsWith('○ ◇ plugin-dev'))).toBe(true)
 })
 
 test('agents: a card named like a worker type shows ✔ when the worker ended, ▸ while it runs', () => {
   const card = [{ name: 'bench', owns: [] }]
   const mark = (x: object) => deck(data({ agents: [agent('a', { type: 'bench', ...x })], projectAgents: card }), 60, 0, 3.6e6).find(s => s.id === 'agents')!.body.map(l => l.map(s => s.t).join('')).find(r => r.includes('bench') && !r.includes('audit'))
-  expect(mark({ endedAt: 3.6e6 - 1000 })).toMatch(/^✔ bench/)
-  expect(mark({})).toMatch(/^▸ bench/)
+  expect(mark({ endedAt: 3.6e6 - 1000 })).toMatch(/^✔ ◇ bench/)
+  expect(mark({})).toMatch(/^▸ ◇ bench/)
 })
 
 test('agents: absent with no workers and no cards', () => {
   expect(deck(data({ agents: [], projectAgents: [] }), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
   expect(deck(data(), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
+})
+
+test('migrateNotes: moved, both exist, kept, ignored', () => {
+  const base = { moved: false, kept: [] as string[], ignored: false, strays: [] as string[] }
+  expect(migrateNotes({ ...base, moved: true })).toContain('helm data moved to .claude/helm')
+  expect(migrateNotes({ ...base, reason: 'both exist' })).toContain('docs/helm and .claude/helm/knowledge both exist')
+  expect(migrateNotes({ ...base, moved: true, kept: ['GLOSSARY.md'] }).join(' ')).toContain('kept GLOSSARY.md')
+  expect(migrateNotes({ ...base, kept: ['GLOSSARY.md'] })).toEqual([])
+  expect(migrateNotes({ ...base, moved: true, reason: 'tables' })).toContain('helm move stopped at tables')
+  expect(migrateNotes({ ...base, ignored: true })).toContain('knowledge is git-ignored here: un-ignore .claude/helm/knowledge')
+  expect(migrateNotes(base)).toEqual([])
+})
+
+/** The focus judge's wiring in deckPrompt, with the nested `claude` call stubbed at process.run (no real call). */
+function stubJudge(on: Parameters<Parameters<typeof test>[1]>[1], stdout: string) {
+  const calls: string[] = []
+  mock.clock(on, { now: Date.UTC(2026, 10, 22, 10, 0) })
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('session.usage', () => ({ value: { context: { window: 200000 }, rateLimits: [] } }) as never)
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('prompt.submit', (_, e) => e)
+  on('turn.complete', (_, e) => e as never)
+  on('process.run', (_, e) => {
+    const argv = JSON.stringify(e)
+    if (!argv.includes('verdict')) return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
+    calls.push(argv)
+    return { value: { exitCode: stdout ? 0 : 1, stdout, stderr: '' } } as never
+  })
+  return calls
+}
+const flush = () => new Promise(r => setTimeout(r, 150))
+const turns = async ($: Parameters<Parameters<typeof test>[1]>[0], n: number) => { for (let i = 0; i < n; i++) await $.turn.complete({ text: 'ok', answer: 'ok' } as never) }
+
+test('judge wiring: not asked before it is due, asked once it is due with a task set', async ($, on) => {
+  const calls = stubJudge(on, '{"verdict":"fresh","why":"billing now"}')
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'reset' } as never)
+  await $.prompt.submit({ text: 'Fix the grid snapping bug' })
+  await turns($, 1)
+  await $.prompt.submit({ text: 'check the invoice billing refund tax flow' })
+  await flush()
+  expect(calls.length).toBe(0)
+  await turns($, 1)
+  await $.prompt.submit({ text: 'check the invoice billing refund tax flow' })
+  await flush()
+  expect(calls.length).toBe(1)
+})
+
+test('judge wiring: a failed call (no reply) is asked once and does not break the next turn (the recorded note is covered only through applyJudge)', async ($, on) => {
+  const calls = stubJudge(on, '')
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'reset' } as never)
+  await $.prompt.submit({ text: 'Fix the grid snapping bug' })
+  await turns($, 2)
+  await $.prompt.submit({ text: 'check the invoice billing refund tax flow' })
+  await flush()
+  expect(calls.length).toBe(1)
+  await turns($, 1) // the failed call left nothing in flight and did not throw: the deck still takes turns
+})
+
+const base = (x: Partial<DeckState> = {}): DeckState => ({ turns: 4, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], mix: { ...ZERO_MIX }, task: 'fix grid', taskAt: 7, ...x })
+const scoreOf = (s: DeckState) => driftOf({ ctxPct: 10, local: 0, turns: s.turns, compactions: s.compactions, judge: s.judge }).score
+
+test('applyJudge: the verdict lands in the state driftOf reads; no reply and a re-anchored task keep the local score', () => {
+  const local = scoreOf(base())
+  const fresh = applyJudge(base(), { verdict: 'fresh', why: 'billing now' }, 7, 4, 100)
+  expect(fresh.judge).toEqual({ verdict: 'fresh', why: 'billing now', turn: 4 })
+  expect(scoreOf(fresh) >= 0.7 && local < 0.7).toBe(true)
+  const failed = applyJudge(base(), undefined, 7, 4, 100)
+  expect(failed.judge).toBe(undefined)
+  expect(scoreOf(failed)).toBe(local)
+  expect(failed.feed.at(-1)?.text).toBe('judge: no reply')
+  expect(applyJudge(base({ taskAt: 8 }), { verdict: 'fresh', why: 'x' }, 7, 4, 100).judge).toBe(undefined)
+})
+
+test('deck: the task check from set_task reaches the session compact line at 70% context', () => {
+  const rows = deck(data({ title: 'Fix it', check: 'make check', ctx: { tokens: 70, window: 100, percent: 70 } }), 80, 0, 3.6e6).find(x => x.id === 'session')!.body.map(l => l.map(s => s.t).join(''))
+  expect(rows.some(r => r.includes('/compact keep: Fix it') && r.includes('check make check'))).toBe(true)
 })

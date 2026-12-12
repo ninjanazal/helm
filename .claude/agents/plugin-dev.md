@@ -9,8 +9,8 @@ You implement one approved task in a Claude Code plugin repo. The task file is t
 constraints, acceptance checks and stop rules override your own judgement.
 
 How you work:
-- If superpowers is installed, start with its brainstorming skill and keep it short, since the task is
-  already approved. Then use writing-plans, then test-driven-development for any code change.
+- If mattpocock-skills is installed, use its tdd skill for any code change. Keep planning short, since the task
+  is already approved.
 - Ground yourself before you edit. Use Grep, Glob and LSP, and read only the ranges you need.
   Read only the line ranges you need.
 - Facts about Claude Code itself (plugin manifest fields, hook events, CLI flags) come from the official

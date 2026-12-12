@@ -1,7 +1,7 @@
 export type Decision = { date: string; text: string; why: string; files: string[]; session: string }
-import { DOCS_DIR } from '../root'
+import { KNOWLEDGE_DIR } from '../root'
 
-const K = DOCS_DIR
+const K = KNOWLEDGE_DIR
 export const VISION = `${K}/vision.md`
 export const DIRECTION = `${K}/direction.md`
 export const DECISIONS = `${K}/decisions.md`
@@ -9,7 +9,7 @@ export const SPECS = `${K}/specs.md`
 export const SPECS_DIR = `${K}/specs`
 export const SESSIONS_DIR = `${K}/sessions`
 
-const QUERY = 'Before you grep, glob or read to find code or a reason, ask the graph first: mcp__helm__knowledge find <term>, why <file or area>, or graph <area>; search files only for what it did not answer.'
+const QUERY = 'Knowledge first: mcp__helm__knowledge find <term>, graph <area>, why <file>; search files only for what it leaves open.'
 const enc = new TextEncoder()
 const bytes = (s: string) => enc.encode(s).length
 
@@ -43,12 +43,10 @@ export function appendDecisions(md: string, ds: Decision[]): string {
 }
 
 /** Vision, direction, last 5 decisions and areas, trimmed from the bottom to fit the byte budget; always ends with the query line. */
-export function memorySummary(f: { vision?: string; direction?: string; decisions?: string; areas: string[] }, budget = 2048): string {
+export function memorySummary(f: { vision?: string; direction?: string; areas: string[] }, budget = 2048): string {
   const lines: string[] = []
   if (f.vision?.trim()) lines.push(`Vision: ${f.vision.trim()}`)
   if (f.direction?.trim()) lines.push(`Direction: ${f.direction.trim()}`)
-  const ds = parseDecisions(f.decisions ?? '').slice(-5)
-  if (ds.length) lines.push('Decisions:', ...ds.map(d => `- ${d.date} ${d.text} (${d.why})`))
   if (f.areas.length) lines.push(`Areas: ${f.areas.join(', ')}`)
   const out = () => [...lines.map(l => clip(l)), QUERY].join('\n')
   const fit = () => bytes(out()) <= budget
@@ -58,7 +56,7 @@ export function memorySummary(f: { vision?: string; direction?: string; decision
 }
 
 /** Cut a line to at most max bytes (ellipsis included) on a code point boundary. */
-function clip(line: string, max = 400): string {
+function clip(line: string, max = 300): string {
   if (bytes(line) <= max) return line
   let out = ''
   for (const ch of line) {

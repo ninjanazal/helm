@@ -4,7 +4,7 @@ import { CALM_ID } from './calm'
 import { TESTING_ID } from './testing'
 import { PIPELINE_ID } from './pipeline'
 import { helmIsOn } from './deck'
-import { FALLBACK_HEADER, helmSections, nameTaskText, resetPromptFallback } from './register'
+import { FALLBACK_HEADER, helmSections, resetPromptFallback } from './register'
 
 // Every helm section reads through engine calls it already catches, so a failing engine call can not make a
 // section reject; the `.catch(() => '')` per section in register.tsx guards a bug inside a section, which tests can not reach.
@@ -13,7 +13,7 @@ test('prompt.compose: failing engine reads do not drop the other sections', asyn
   on('session.cwd', () => ({ value: '/proj' }) as never)
   on('fs.read', () => { throw new Error('boom') })
   on('store.get', (_, e) => {
-    if ((e as { key: string }).key === 'workload') throw new Error('boom')
+    if ((e as { key: string }).key === 'testing') throw new Error('boom')
     return { value: undefined }
   })
   const r = await $.prompt.compose({ promptModel: 'opus-5-5', outputStyle: null, tools: [], traits: [], surfaces: [], sections: [] } as never)
@@ -35,11 +35,6 @@ test('prompt.compose: calm is in the prompt by default and gone when stored off'
   expect(await ids()).not.toContain(CALM_ID)
 })
 
-test('nameTaskText: nudges only while a task has no title', () => {
-  expect(nameTaskText({ task: 'x' })).toContain('Name this task')
-  expect(nameTaskText({ task: 'x', title: 'Fix login' })).toBe('')
-  expect(nameTaskText({})).toBe('')
-})
 
 // prompt.submit fallback: helm's sections ride on the submit context when prompt.compose never ran.
 type Case = Parameters<Parameters<typeof test>[1]>[0]

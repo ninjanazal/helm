@@ -1,11 +1,11 @@
-# helm: set up the plugin and its companion plugin (superpowers).
+# helm: set up the plugin and its companion plugin (Matt Pocock skills).
 # Run `make` to see the targets. setup and remove ask what to do; the work is in scripts/helm.sh.
 
 HELM := sh scripts/helm.sh
 .DEFAULT_GOAL := help
 # Optional presets, passed through to the script: SCOPE=local|user PROJECT=<dir> FROM=here|github PIECES="…" HELM_YES=1
 export SCOPE PROJECT FROM PIECES HELM_YES
-# make bench options: TASKS="a b" RUNS=3 MODEL=sonnet EFFORT=medium DRY=1 (list only) REPORT=1 (report only)
+# make bench options: TASKS="a b" RUNS=1 MODEL=sonnet EFFORT=medium DRY=1 (list only) REPORT=1 (report only)
 export TASKS RUNS MODEL EFFORT DRY REPORT ARMS ARM VS
 
 .PHONY: help setup remove status check bench
@@ -14,7 +14,7 @@ help setup remove status check bench:
 
 # Old names: still work without questions, and say what replaced them.
 now = @printf '→ now: make %s\n' '$(1)' >&2
-LEGACY := local global unlocal unglobal doctor install plugin plugin-remove superpowers superpowers-remove \
+LEGACY := local global unlocal unglobal doctor install plugin plugin-remove \
           update enable disable test validate
 .PHONY: $(LEGACY)
 
@@ -36,15 +36,9 @@ doctor:
 install plugin:
 	$(call now,setup)
 	@$(HELM) install helm
-superpowers:
-	$(call now,setup)
-	@$(HELM) install $@
 plugin-remove:
 	$(call now,remove)
 	@$(HELM) uninstall helm
-superpowers-remove:
-	$(call now,remove)
-	@$(HELM) uninstall $(@:-remove=)
 update enable disable:
 	$(call now,setup)
 	@$(HELM) $@

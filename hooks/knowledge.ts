@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { DOCS_DIR, projectRoot } from './root'
+import { GLOSSARY_FILE, KNOWLEDGE_DIR, projectRoot } from './root'
 import { TABLES_DIR } from './tables'
 import { DECISIONS, DIRECTION, SESSIONS_DIR, VISION, appendDecisions, formatDecision, memorySummary, parseDecisions } from './knowledge/memory'
 import type { Decision } from './knowledge/memory'
@@ -10,11 +10,12 @@ import type { Retro } from './knowledge/retro'
 import { SPECS, SPECS_DIR } from './knowledge/memory'
 import { addSpec, formatChecklist, formatSpecs, parseSpecs, removeSpec, slug } from './knowledge/specs'
 import { formatDeclined, formatHot, hotFiles, ownedFiles, parseDeclined, validateAgent } from './knowledge/agents'
+import { factsFor, matchRepo } from './knowledge/te-facts'
 
 /**
- * Knowledge store in docs/helm/: index.md (committed area notes), vision.md, direction.md, decisions.md,
+ * Knowledge store in .claude/helm/knowledge/: index.md (committed area notes), vision.md, direction.md, decisions.md,
  * sessions/ (committed); graph.json lives in .claude/helm/graph.json (derived, git-ignored). Area notes and decided-in edges are overlaid on the graph at load.
- * The injected section is capped at 2048 bytes. Glossary stays in repo-root GLOSSARY.md. No server, no embeddings.
+ * The injected section is capped at 2048 bytes. Glossary stays in .claude/helm/GLOSSARY.md. No server, no embeddings.
  * Index line: `- <topic>: <path>[, <path>]{0,2} — <note>`.
  */
 
@@ -28,12 +29,11 @@ const PENDING_KEY = 'knowledge.retroPending'
 const SESSION_KEY = 'knowledge.sessionId'
 const RAN_KEY = 'knowledge.retroRan'
 
-export const KNOWLEDGE_DIR = DOCS_DIR
+export { KNOWLEDGE_DIR }
 export const KNOWLEDGE_ID = 'helm:knowledge'
 const INDEX = `${KNOWLEDGE_DIR}/index.md`
 const AGENTS_DIR = '.claude/agents'
 const AGENT_DECLINED = `${KNOWLEDGE_DIR}/agents-declined.md`
-const GLOSSARY = 'GLOSSARY.md'
 const MAX_PATHS = 3
 const MAX_NOTE = 80
 const EXCLUDED = new Set(['docs', 'test', 'tests', 'fixtures', 'bench'])
@@ -153,6 +153,25 @@ async function listNames($: EngineInterface, dir: string): Promise<string[]> {
   } catch { return [] }
 }
 
+/** TokenEconomizer facts for the hot files; empty on any failure. */
+async function teFacts($: EngineInterface, root: string, files: string[]): Promise<Map<string, string[]>> {
+  try {
+    const out = async (c: string[]) => String((await $.process.run(c, { timeoutMs: 3000 }))?.stdout ?? '').trim()
+    const home = await out(['printenv', 'HOME'])
+    if (!home) return new Map()
+    const dir = `${home}/.tokeneconomizer/repos`
+    if (!(await Promise.resolve($.fs.list(dir)).then(() => true, () => false))) return new Map()
+    const remote = await out(['git', '-C', root, 'remote', 'get-url', 'origin'])
+    if (!remote) return new Map()
+    let keys = await listNames($, dir)
+    if (!keys.length) keys = (await out(['ls', '-1', dir])).split('\n').map(k => k.trim()).filter(Boolean)
+    const jsons = await Promise.all(keys.map(async k => (await readFile($, `${dir}/${k}/repo.json`)) ?? ''))
+    const i = matchRepo(remote, jsons)
+    if (i < 0) return new Map()
+    return factsFor((await readFile($, `${dir}/${keys[i]}/claude/injection.json`)) ?? '', files)
+  } catch { return new Map() }
+}
+
 /** Delete a file with the engine's fs.remove; false when it has none or it fails. */
 async function removeFile($: EngineInterface, p: string): Promise<boolean> {
   try {
@@ -267,7 +286,7 @@ export async function knowledgeSessionEnd($: EngineInterface): Promise<void> {
   if ((await getKey($, RAN_KEY)) !== id) await setKey($, PENDING_KEY, id)
 }
 
-const CAPTURE = 'Capture: add (topic, paths, note) for a new area; term for a defined term; approve {vision} for a stated goal; retro at wrap-up. Say one line: noted: X.'
+const CAPTURE = 'Capture with that tool: add a new area, term a defined term, approve a stated goal; retro at wrap-up.'
 
 type Last = NonNullable<KnowStats['last']>
 async function readLast($: EngineInterface): Promise<Last | undefined> {
@@ -284,18 +303,15 @@ function ago(at: number): string {
   return sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.floor(sec / 60)}m ago` : sec < 86400 ? `${Math.floor(sec / 3600)}h ago` : `${Math.floor(sec / 86400)}d ago`
 }
 
-/** The section: vision, direction, last 5 decisions, top-level areas (≤ 2048 bytes), a capture line, and a pending-retro line when set. */
+/** The section: the latest vision line, the knowledge pointer, a capture line and a pending-retro line when set (≤ 600 bytes). Direction, areas and decisions are read on demand through the knowledge tool. */
 export async function knowledgeSection($: EngineInterface): Promise<string> {
   const root = await cwd($)
-  const g = await cachedGraph($, root)
-  const [vision, direction, decisions] = await Promise.all([VISION, DIRECTION, DECISIONS].map(f => readFile($, `${root}/${f}`)))
-  const top = Object.values(g?.nodes ?? {}).filter(n => n.kind === 'folder' && !n.id.includes('/'))
-  const areas = [...top.filter(n => n.note), ...top.filter(n => !n.note)].slice(0, 12).map(n => (n.note ? `${n.id} — ${oneLine(n.note).slice(0, 60)}` : n.id))
+  const vision = await readFile($, `${root}/${VISION}`)
   const pending = await getKey($, PENDING_KEY)
   const extra = [CAPTURE, ...(typeof pending === 'string' && pending ? [`Retro pending for session ${pending}: run /helm:retro.`] : [])]
-  const v = (vision ?? '').split('\n').map(l => l.trim().replace(/^- /, '')).filter(Boolean).join('; ')
-  const budget = 2048 - bytesOf(extra.join('\n')) - 1
-  return [memorySummary({ vision: v, direction: oneLine(direction ?? ''), decisions, areas }, budget), ...extra].join('\n')
+  const v = (vision ?? '').split('\n').map(l => l.trim().replace(/^- /, '')).filter(Boolean).at(-1) ?? ''
+  const budget = 600 - bytesOf(extra.join('\n')) - 1
+  return [memorySummary({ vision: v.length > 200 ? v.slice(0, 199) + '…' : v, areas: [] }, budget), ...extra].join('\n')
 }
 
 async function countTables($: EngineInterface, root: string): Promise<number> {
@@ -341,7 +357,7 @@ async function writeVision($: EngineInterface, root: string, text: string): Prom
 
 async function writeTerm($: EngineInterface, root: string, term: string, def: string): Promise<string> {
   if (!term || !def) return 'Need a term and a definition.'
-  const cur = (await readStrict($, `${root}/${GLOSSARY}`)) ?? `# ${root.split('/').filter(Boolean).pop() ?? 'Glossary'}\n\n## Language\n`
+  const cur = (await readStrict($, `${root}/${GLOSSARY_FILE}`)) ?? `# ${root.split('/').filter(Boolean).pop() ?? 'Glossary'}\n\n## Language\n`
   const head = `**${term}**:`.toLowerCase()
   const lines = cur.replace(/\n+$/, '').split('\n')
   const at = lines.findIndex(l => l.toLowerCase().startsWith(head))
@@ -359,7 +375,7 @@ async function writeTerm($: EngineInterface, root: string, term: string, def: st
     const after = end < lines.length
     lines.splice(end, 0, '', `**${term}**:`, def, ...(after && lines[end]!.trim() !== '' ? [''] : []))
   }
-  await $.fs.write(`${root}/${GLOSSARY}`, lines.join('\n') + '\n')
+  await $.fs.write(`${root}/${GLOSSARY_FILE}`, lines.join('\n') + '\n')
   return `noted: ${term}`
 }
 
@@ -564,7 +580,7 @@ export async function knowledgeSet($: EngineInterface, args: Record<string, unkn
         const ok = await existing($, root, [...new Set(ds.flatMap(d => d.files))])
         const declined = parseDeclined((await readFile($, `${root}/${AGENT_DECLINED}`)) ?? '')
         const hot = hotFiles(ds, { exists: f => ok.has(f), owned: ownedFiles(mds.map(m => m ?? '')), declined })
-        return formatHot(hot, files.map(n => n.slice(0, -3)))
+        return formatHot(hot, files.map(n => n.slice(0, -3)), await teFacts($, root, hot.map(h => h.file)))
       }
       case 'agent': {
         const name = asText(args.name), body = typeof args.body === 'string' ? args.body : ''

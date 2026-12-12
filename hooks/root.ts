@@ -1,7 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-export const DOCS_DIR = 'docs/helm'
-export const LOCAL_DIR = '.claude/helm'
+export const HELM_DIR = '.claude/helm'
+export const LOCAL_DIR = HELM_DIR
+export const KNOWLEDGE_DIR = `${HELM_DIR}/knowledge`
+export const TASK_FILE = `${HELM_DIR}/task.md`
+export const GLOSSARY_FILE = `${HELM_DIR}/GLOSSARY.md`
 
 let pinned: Promise<string> | undefined
 

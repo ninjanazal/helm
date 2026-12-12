@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
-import { DOCS_DIR } from './root'
+import { TASK_FILE } from './root'
 
 /**
- * The current task: the prompt approved with /helm:prompt, saved to docs/helm/task.md. Its `# <goal>` line
+ * The current task: the prompt approved with /helm:prompt, saved to .claude/helm/task.md. Its `# <goal>` line
  * anchors the deck. Everything goes through `Io`, so it is tested without an engine.
  */
 
@@ -11,11 +11,31 @@ export type Io = {
   write(path: string, text: string): Promise<void>
 }
 
-export const TASK_FILE = `${DOCS_DIR}/task.md`
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim()
 
-export async function setTask(io: Io, root: string, prompt: string, goal: string): Promise<void> {
-  await io.write(`${root}/${TASK_FILE}`, `# ${oneLine(goal)}\n\n${prompt.trim()}\n`)
+/** Writes the task; a detected check command is added as a `Check:` line unless the prompt already names it. */
+export async function setTask(io: Io, root: string, prompt: string, goal: string, check?: string): Promise<void> {
+  const p = prompt.trim()
+  const tail = check && !p.includes(check) ? `\nCheck: ${check}\n` : ''
+  await io.write(`${root}/${TASK_FILE}`, `# ${oneLine(goal)}\n\n${p}\n${tail}`)
+}
+
+/** The repo's pass/fail check: a Makefile check or test target, package.json test, cargo, go or pytest; undefined when none. */
+export async function detectCheck(io: Io, root: string): Promise<string | undefined> {
+  const read = (f: string) => io.read(`${root}/${f}`).catch(() => undefined)
+  const make = await read('Makefile')
+  if (make) {
+    const targets = (make.match(/^[^\s#.][^:=\n]*:(?!=)/gm) ?? []).flatMap(l => l.slice(0, -1).trim().split(/\s+/))
+    for (const t of ['check', 'test']) if (targets.includes(t)) return `make ${t}`
+  }
+  const pkg = await read('package.json')
+  if (pkg) {
+    try { if (JSON.parse(pkg)?.scripts?.test) return 'npm test' } catch { /* not json */ }
+  }
+  if (await read('Cargo.toml')) return 'cargo test'
+  if (await read('go.mod')) return 'go test ./...'
+  if (await read('pyproject.toml')) return 'pytest'
+  return undefined
 }
 
 export async function getTask(io: Io, root: string): Promise<string | undefined> {

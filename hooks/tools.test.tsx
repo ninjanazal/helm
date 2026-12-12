@@ -17,12 +17,12 @@ test('deck: bogus action is an error with the usage text', async () => {
 })
 
 test('tools: a non-helm tool name is not handled', async () => {
-  expect(await handleHelmTool(fake(), 'mcp__other__lean', { action: 'status' })).toBe(undefined)
+  expect(await handleHelmTool(fake(), 'mcp__other__mode', { action: 'status' })).toBe(undefined)
 })
 
-test('status: lean, workload, testing and advisor each return a text result', async () => {
-  for (const tool of ['mcp__helm__lean', 'mcp__helm__calm', 'mcp__helm__workload', 'mcp__helm__testing', 'mcp__helm__advisor']) {
-    const r = await handleHelmTool(fake(), tool, { action: 'status' }) as { result?: string }
+test('status: lean, calm and testing each return a text result', async () => {
+  for (const mode of ['lean', 'calm', 'testing']) {
+    const r = await handleHelmTool(fake(), 'mcp__helm__mode', { mode, action: 'status' }) as { result?: string }
     expect(typeof r.result).toBe('string')
     expect(r.result!.length).toBeGreaterThan(0)
   }
@@ -30,36 +30,38 @@ test('status: lean, workload, testing and advisor each return a text result', as
 
 test('testing: thorough sets the level and status reports it', async () => {
   const store = memStore()
-  const r = await handleHelmTool(fake(store), 'mcp__helm__testing', { action: 'thorough' }) as { result?: string }
+  const r = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'testing', action: 'thorough' }) as { result?: string }
   expect(r.result).toContain('Testing thorough.')
   expect(await store.get('testing')).toBe('thorough')
-  const s = await handleHelmTool(fake(store), 'mcp__helm__testing', { action: 'status' }) as { result?: string }
+  const s = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'testing', action: 'status' }) as { result?: string }
   expect(s.result).toContain('Testing is thorough.')
 })
 
 test('lean: off stores off and status reports it', async () => {
   const store = memStore()
-  const r = await handleHelmTool(fake(store), 'mcp__helm__lean', { action: 'off' }) as { result?: string }
+  const r = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'lean', action: 'off' }) as { result?: string }
   expect(r.result).toContain('Lean off.')
   expect(await store.get('lean')).toBe('off')
-  const s = await handleHelmTool(fake(store), 'mcp__helm__lean', { action: 'status' }) as { result?: string }
+  const s = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'lean', action: 'status' }) as { result?: string }
   expect(s.result).toContain('Lean is off.')
 })
 
 test('calm: off stores off and status reports it', async () => {
   const store = memStore()
-  const r = await handleHelmTool(fake(store), 'mcp__helm__calm', { action: 'off' }) as { result?: string }
+  const r = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'calm', action: 'off' }) as { result?: string }
   expect(r.result).toContain('Calm off.')
   expect(await store.get('calm')).toBe('off')
-  const s = await handleHelmTool(fake(store), 'mcp__helm__calm', { action: 'status' }) as { result?: string }
+  const s = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'calm', action: 'status' }) as { result?: string }
   expect(s.result).toContain('Calm is off.')
 })
 
 test('testing: an invalid value leaves the stored level unchanged', async () => {
   const store = memStore()
   await store.set('testing', 'off')
-  const r = await handleHelmTool(fake(store), 'mcp__helm__testing', { action: 'bogus' }) as { result?: string; deny?: string }
-  expect(r.result).toBe('Testing is off. Use off, light or thorough.')
+  const r = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'testing', action: 'bogus' }) as { deny?: string }
+  expect(r.deny).toBe('Error: testing action is one of off, light, thorough, status.')
+  const b = await handleHelmTool(fake(store), 'mcp__helm__mode', { mode: 'nope', action: 'on' }) as { deny?: string }
+  expect(b.deny).toContain('mode is one of lean, calm')
   expect(await store.get('testing')).toBe('off')
 })
 
@@ -73,6 +75,8 @@ test('tools: knowledge schema has spec actions and name, body, n', async () => {
   await registerHelmTools({ tool: { register: async (t: never) => { tools.push(t) } } } as never)
   const k = tools.find(t => t.name === 'knowledge')!
   for (const p of ['name', 'body', 'n']) expect(p in k.inputSchema.properties).toBe(true)
+  const t = k as unknown as { name: string; description: string; inputSchema: unknown }
+  expect(JSON.stringify({ name: t.name, description: t.description, schema: t.inputSchema }).length).toBeLessThanOrEqual(1000)
   for (const a of ['spec', 'unspec', 'specs', 'agents', 'agent', 'agent-decline']) expect(k.inputSchema.properties.action!.enum).toContain(a)
 })
 
@@ -86,4 +90,11 @@ test('cutTitle: trims, cuts to 40 chars, empty is undefined; set_task schema acc
   expect(cutTitle('  ')).toBe(undefined)
   expect(cutTitle(5)).toBe(undefined)
   expect(cutTitle('one two three four five six')).toBe('one two three four five')
+})
+
+test('tools: one mode tool replaces the per-mode tools', async () => {
+  const names: string[] = []
+  await registerHelmTools({ tool: { register: async (t: { name: string }) => { names.push(t.name) } } } as never)
+  expect(names).toContain('mode')
+  for (const n of ['lean', 'calm', 'workload', 'advisor', 'testing']) expect(names).not.toContain(n)
 })

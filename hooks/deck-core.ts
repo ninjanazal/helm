@@ -42,15 +42,13 @@ export type DeckData = {
   lean?: 'off' | 'lite' | 'full'
   /** helm's calm level, as stored (it applies from the next session or /clear). */
   calm?: 'off' | 'on'
-  /** helm's workload mode, as stored (it applies from the next session or /clear). */
-  workload?: 'off' | 'sometimes' | 'always'
   /** helm's testing level, as stored. */
   testing?: 'off' | 'light' | 'thorough'
-  /** helm's advisor level, as stored. */
-  advisor?: 'low' | 'mid' | 'high'
   /** The model the built-in advisor runs on (Claude Code's `advisorModel` setting). */
   advisorModel?: string
-  /** Cumulative sub-agent tokens; with the main tokens it gives the delegated share. */
+  /** The task's pass/fail check command, detected when the task was set. */
+  check?: string
+  /** Cumulative sub-agent tokens. */
   delegated?: number
   branch?: string
   /** Working tree vs HEAD: changed files (tracked and untracked) and the tracked lines added and removed. */
@@ -368,18 +366,20 @@ export function agentTag(type?: string): string {
 }
 
 /** One sub agent on one row: status, task, then tag · model·effort · tokens (and the clock while running); the task clips first. */
-export function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number): Line {
+export function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number, icon?: string): Line {
   const done = a.endedAt !== undefined
   const tag = agentTag(a.type)
   const parts = [tag, a.model ? a.model + (a.effort ? '·' + a.effort : '') : ''].filter(Boolean)
   const rest: Line = [...parts.flatMap(p => [{ t: ' · ', d: true }, { t: p, d: true }]), { t: ' · ', d: true }, { t: fmtTok(a.tokens), d: true, ...(done ? {} : { b: true }) }]
   if (!done) rest.push({ t: ' ' + clock(now - a.startedAt), d: true })
-  const icon: Seg = done ? { t: '✔', c: 'success' } : running ? { t: SPIN[frame % SPIN.length]!, c: 'claude', b: true } : { t: '○', c: 'subtle' }
-  const room = Math.max(4, w - 2 - len(rest) - 1)
-  return [icon, { t: ' ' }, ...clip([{ t: a.task || 'agent', b: true }], room), ...rest]
+  const st: Seg = done ? { t: '✔', c: 'success' } : running ? { t: SPIN[frame % SPIN.length]!, c: 'claude', b: true } : { t: '○', c: 'subtle' }
+  const pre: Line = icon ? [{ t: icon }, { t: ' ' }] : []
+  const room = Math.max(4, w - 2 - len(pre) - len(rest) - 1)
+  return [st, { t: ' ' }, ...pre, ...clip([{ t: a.task || 'agent', b: true }], room), ...rest]
 }
 
 const MAX_AGENT_ROWS = 4
+const MAX_CREATED_ROWS = 10
 const CHECK: Record<DeckCheck['state'], (spin: string | undefined) => Seg> = {
   done: () => ({ t: '✔', c: 'success' }),
   working: spin => ({ t: spin ?? '○', c: 'claude', b: true }),
@@ -397,7 +397,7 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const narrow = w < 40
   const spinner = d.running ? SPIN[frame % SPIN.length]! : undefined
 
-  // task: the title, the stats, the branch, then a rounded box with model + effort, the mode bars (two columns when they fit) and calm centred last
+  // task: the title, the stats, the branch, then a rounded box with model + effort, the mode bars, calm included (two columns when they fit)
   const centre = (l: Line): Line => { const p = (w - len(l)) >> 1; return p > 0 ? [{ t: ' '.repeat(p) }, ...l] : l }
   const ph = d.phase ?? { kind: 'idle' as const }
   const goal: Line = d.title
@@ -418,24 +418,16 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   }
   const modes: Line[] = []
   if (d.lean) modes.push(choice('lean', ['off', 'lite', 'full'], d.lean))
-  if (d.workload) {
-    const chip = choice('workload', ['off', 'sometimes', 'always'], d.workload)
-    const dl = d.delegated ?? 0, main = d.tokens.input + d.tokens.cacheWrite + d.tokens.output
-    if (dl > 0 && dl + main > 0) chip.push({ t: ` ${Math.round((100 * dl) / (main + dl))}%${narrow ? '' : ' delegated'}`, d: true, b: true })
-    modes.push(chip)
-  }
   if (d.testing) modes.push(choice('testing', ['off', 'light', 'thorough'], d.testing))
-  if (d.advisor) {
-    const chip = choice('advisor', ['low', 'mid', 'high'], d.advisor)
-    if (d.advisorModel) {
-      const name = d.advisorModel.replace(/^claude-/, '').replace(/-\d{8}$/, '')
-      const a = modelRank(d.advisorModel), m = modelRank(d.model)
-      chip.push({ t: ' ' }, { t: name, b: true })
-      if (a !== undefined && m !== undefined) chip.push(a < m ? { t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true } : a === m ? { t: ' =', d: true } : { t: '' })
-    }
+  if (d.advisorModel) {
+    const name = d.advisorModel.replace(/^claude-/, '').replace(/-\d{8}$/, '')
+    const a = modelRank(d.advisorModel), m = modelRank(d.model)
+    const chip: Line = [{ t: 'advisor ', d: true }, { t: name, b: true }]
+    if (a !== undefined && m !== undefined && a < m) chip.push({ t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true })
     modes.push(chip)
   }
-  // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one), calm centred alone
+  if (d.calm) modes.push(choice('calm', ['off', 'on'], d.calm))
+  // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one)
   const iw = narrow ? w : w - 6
   const mid = (l: Line): Line => { const c = clip(l, iw); const p = (iw - len(c)) >> 1; return padTo([{ t: ' '.repeat(p) }, ...c], iw) }
   const colW = (c: number, n: number) => Math.max(0, ...modes.filter((_, i) => i % n === c).map(len))
@@ -444,12 +436,11 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const gridPad = ' '.repeat(Math.max(0, (iw - (col1 + (col2 ? 2 + col2 : 0))) >> 1))
   const inner: Line[] = []
   if (modelRow.length) inner.push(mid(modelRow))
-  if (modelRow.length && (modes.length || d.calm) && !narrow) inner.push([{ t: '─'.repeat(iw), c: 'subtle' }])
+  if (modelRow.length && modes.length && !narrow) inner.push([{ t: '─'.repeat(iw), c: 'subtle' }])
   for (let i = 0; i < modes.length; i += cols) {
     const row = modes.slice(i, i + cols)
     inner.push(padTo([{ t: gridPad }, ...(row.length > 1 ? [...padTo(row[0]!, col1), { t: '  ' }, ...row[1]!] : row[0]!)], iw))
   }
-  if (d.calm) inner.push(mid(choice('calm', ['off', 'on'], d.calm)))
   const box: Line[] = narrow || !inner.length ? inner
     : [[{ t: ' ╭' + '─'.repeat(iw + 2) + '╮', c: 'subtle' }], ...inner.map(l => [{ t: ' │ ', c: 'subtle' }, ...l, { t: ' │', c: 'subtle' }]), [{ t: ' ╰' + '─'.repeat(iw + 2) + '╯', c: 'subtle' }]]
   const items: Line[] = []
@@ -484,12 +475,12 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   const cards = d.projectAgents ?? []
   if (ag.length || cards.length) {
     const running = ag.filter(a => a.endedAt === undefined)
-    const sorted = [...running, ...ag.filter(a => a.endedAt !== undefined).reverse()]
-    const shown = sorted.slice(0, MAX_AGENT_ROWS)
-    const rows: Line[] = shown.map(a => agentRow(a, w, frame, d.running, now))
+    const ended = ag.filter(a => a.endedAt !== undefined).reverse()
+    const shownEnded = ended.slice(0, MAX_AGENT_ROWS)
+    const rows: Line[] = [...running, ...shownEnded].map(a => agentRow(a, w, frame, d.running, now, cards.find(c => c.name === a.type)?.icon))
     const total = d.delegated ?? ag.reduce((n, a) => n + a.tokens, 0)
-    if (sorted.length > shown.length) rows.push([{ t: `+${sorted.length - shown.length} more · ${fmtTok(Math.max(0, total - shown.reduce((n, a) => n + a.tokens, 0)))}`, d: true }])
-    if (cards.length) rows.push([{ t: 'created', d: true }], ...createdRows(cards, ag, w, MAX_AGENT_ROWS))
+    if (ended.length > shownEnded.length) rows.push([{ t: `+${ended.length - shownEnded.length} more · ${fmtTok(Math.max(0, total - running.reduce((n, a) => n + a.tokens, 0) - shownEnded.reduce((n, a) => n + a.tokens, 0)))}`, d: true }])
+    if (cards.length) rows.push([{ t: 'created', d: true }], ...createdRows(cards, ag, w, MAX_CREATED_ROWS))
     const meta = [running.length ? `${running.length} running` : '', ag.length ? `${fmtTok(total)} total` : '', cards.length ? `${cards.length} created` : ''].filter(Boolean).join(' · ')
     sec('agents', '⌁ AGENTS', 'claude', rows, running.length > 0, meta)
   }
@@ -702,13 +693,21 @@ export function knowStrip(k: KnowView, now: number, w: number, rows: number): Li
 /** A display title: trimmed, at most 5 words and 40 characters; undefined when empty. */
 export const titleOf = (v: string | undefined): string | undefined => v?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 40).trim() || undefined
 
+const TITLE_SKIP = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'please', 'can', 'could', 'you', 'i', 'we', 'me', 'my', 'is', 'it', 'for', 'in', 'on', 'this', 'that', 'let', 'lets', "let's", 'want', 'need'])
+/** A title from task text: its first 5 meaningful words, trimmed. */
+export const autoTitle = (text: string): string | undefined => {
+  const w = text.trim().split(/\s+/)
+  const keep = w.filter(x => !TITLE_SKIP.has(x.toLowerCase()))
+  return titleOf((keep.length ? keep : w).join(' '))
+}
+
 /**
  * Names and/or re-anchors the task. Text re-anchors drift (task, taskAt, taskTerms, recent, turns) and starts untitled
  * unless a title comes with it; a title alone only sets the display title and leaves the anchor untouched.
  */
 export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms: string[]; recent: string[][]; turns: number; title?: string; judge?: DeckJudge }>(s: S, text: string | undefined, title: string | undefined, now: number): S {
   const body = text?.trim() ?? ''
-  const name = titleOf(title)
+  const name = titleOf(title) ?? (body ? autoTitle(body) : undefined)
   if (body) return { ...s, task: body.slice(0, 80), taskAt: now, taskTerms: [...terms(body)], recent: [], turns: 0, title: name, judge: undefined }
   return name ? { ...s, title: name } : s
 }
@@ -731,12 +730,23 @@ export function isDeckOn(stored: unknown): boolean {
   return stored !== false
 }
 
+/** Feed notes for the legacy move: what moved, what stayed, and why the knowledge store is git-ignored. */
+export function migrateNotes(m: { moved: boolean; reason?: string; kept: string[]; ignored: boolean }): string[] {
+  const out: string[] = []
+  if (m.moved) out.push('helm data moved to .claude/helm')
+  if (m.reason === 'both exist') out.push('docs/helm and .claude/helm/knowledge both exist')
+  else if (m.reason) out.push(`helm move stopped at ${m.reason}`)
+  if (m.moved && m.kept.length) out.push(`kept ${m.kept.join(', ')}`)
+  if (m.ignored) out.push('knowledge is git-ignored here: un-ignore .claude/helm/knowledge')
+  return out
+}
+
 /** Whether a tool call reads or writes the knowledge store (or the glossary), from its name and input. */
 export function knowOp(tool: string, input: Record<string, unknown>): 'read' | 'write' | undefined {
-  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('docs/helm/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
+  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
   if (tool === 'Bash') {
     const c = String(input.command ?? '')
-    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(docs\/helm\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
+    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(\.claude\/helm\/knowledge\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
   }
   if (tool !== 'mcp__helm__knowledge') return undefined
   const a = String(input.action ?? '')
