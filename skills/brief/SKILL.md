@@ -1,6 +1,6 @@
 ---
-name: task
-description: Turn a rough request into an approved, checkable prompt saved as the task. Use on /helm:task, "prompt", "brief", "help me ask", "write the prompt for".
+name: brief
+description: Turn a rough request into an approved, checkable prompt saved as the task. Use on /helm:brief, "prompt", "help me ask", "write the prompt for".
 argument-hint: "<rough request>"
 ---
 

@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import { TASK_FILE } from './root'
 
 /**
- * The current task: the prompt approved with /helm:task, saved to .claude/helm/task.md. Its `# <goal>` line
+ * The current task: the prompt approved with /helm:brief, saved to .claude/helm/task.md. Its `# <goal>` line
  * anchors the deck. Everything goes through `Io`, so it is tested without an engine.
  */
 

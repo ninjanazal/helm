@@ -13,7 +13,7 @@ import { judgeDue, runJudge } from './judge'
 import type { parseVerdict } from './judge'
 import { agentCard } from './knowledge/agents'
 import { projectRoot } from './root'
-import { inHerdr } from './herdr'
+import { herdrTabName, inHerdr } from './herdr'
 import { liveBeat, livePeers, liveRefresh, liveState } from './live'
 
 /**
@@ -237,8 +237,9 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
     })
     if (e.command || cmd.startsWith('/')) return
     const t = [...terms(e.text)]
+    let named: string | undefined
     await set($, s => {
-      if (!s.task) return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), title: s.title ?? autoTitle(e.text.trim().split('\n')[0]!), taskAt: now, taskTerms: t, recent: [] }
+      if (!s.task) { named = s.title ?? autoTitle(e.text.trim().split('\n')[0]!); return { ...s, task: e.text.trim().split('\n')[0]!.slice(0, 80), title: s.title ?? autoTitle(e.text.trim().split('\n')[0]!), taskAt: now, taskTerms: t, recent: [] } }
       // a prompt of fewer than 3 content terms is chatter: it never counts as drift
       const recent = t.length >= 3 ? [...s.recent, t].slice(-3) : s.recent
       const touched = touchedPaths(s)
@@ -247,6 +248,7 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
       const s2 = { ...s, recent }
       return after - before > 0.25 && after > 0.6 ? addFeed(s2, { kind: 'topic', text: e.text.trim().slice(0, 40), tone: 'warn' }, now) : s2
     })
+    if (named) void herdrTabName($, named)
     if (t.length >= 3) lastAsks = [...lastAsks, e.text.trim().replace(/\s+/g, ' ').slice(0, 200)].slice(-3)
     void maybeJudge($)
   })
@@ -426,6 +428,7 @@ export async function deckTask($: EngineInterface, text?: string, title?: string
   const now = await $.clock.now()
   if (text?.trim()) { lastTry = undefined; lastAsks = [] }
   await set($, s => ({ ...anchorTask(s, text, title, now), check }))
+  void herdrTabName($, titleOf(title) ?? (text?.trim() ? autoTitle(text.trim()) : undefined))
   return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }
 

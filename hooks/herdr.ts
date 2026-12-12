@@ -20,3 +20,14 @@ export function herdrText(): string {
 export async function herdrSection($: EngineInterface): Promise<string> {
   return (await inHerdr($)) ? herdrText() : ''
 }
+
+/** Renames this pane's herdr tab to the task title. Does nothing outside herdr, with an empty title or tab id; never throws. */
+export async function herdrTabName($: EngineInterface, title: string | undefined): Promise<void> {
+  try {
+    const label = title?.trim()
+    if (!label || !(await inHerdr($))) return
+    const id = ((await $.process.run(['printenv', 'HERDR_TAB_ID'], { timeoutMs: 3000 }))?.stdout ?? '').trim()
+    if (!id) return
+    await $.process.run(['herdr', 'tab', 'rename', id, label], { timeoutMs: 3000 })
+  } catch { /* the tab name is a courtesy */ }
+}

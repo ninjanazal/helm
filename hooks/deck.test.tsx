@@ -257,7 +257,7 @@ test('suggest: retro after commit with checks passing, and when context ≥ 80%'
 })
 
 test('skills: command names and the history list', () => {
-  expect(skillCommand('/helm:task x')).toBe('helm:task')
+  expect(skillCommand('/helm:brief x')).toBe('helm:brief')
   expect(skillCommand('/clear')).toBeUndefined()
   expect(skillCommand('/brainstorm', ['brainstorm'])).toBe('brainstorm')
   const l = [1, 2, 3, 4].map(i => ({ name: `s${i}`, at: i, via: 'tool' as const }))

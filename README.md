@@ -5,7 +5,7 @@
 helm is a Claude Code plugin:
 
 - **Usage band:** one row under the prompt, just above the mode label (above the prompt on desktop, VS Code and mobile), no pane. Left to right, each with an icon and each category apart: model and effort; lines added and removed vs HEAD; context %, 5h and week usage %; total tokens (no cost); other sessions in this folder (`⇄`, lit while one is working) and running sub agents (`⌬`); `⬢ herdr` appears when the session runs inside herdr, and helm then tells Claude to run `herdr --skill` to manage other agents. Values are coloured: a % is green, yellow from 70, red from 90. A thin rule fills the space before the pet at the far right, which animates (it works with a spinner while a turn runs, sleeps with `z zZ zZz` when idle, is startled at 70% context and out at 90%). When it is too narrow, tokens go first, then herdr, the week, agents, sessions and the model; the pet stays. Behind it helm still tracks drift, the task and skill hints, and sends the retro hint (⚡) as one note per reason.
-- **`/helm:task`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved. The repo's check command (a Makefile `check` or `test` target, `npm test`, `cargo test`, `go test ./...` or `pytest`) is detected and added as a `Check:` line.
+- **`/helm:brief`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved. The repo's check command (a Makefile `check` or `test` target, `npm test`, `cargo test`, `go test ./...` or `pytest`) is detected and added as a `Check:` line.
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. Ask the model to turn it off (it calls `mcp__helm__mode`). Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
 - **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. Ask the model to turn it off.
 - **Testing:** Ask the model to set (`mcp__helm__mode`) how much testing the host writes and runs: `off` (none unless asked), `light` (default, only for risky logic) or `thorough` (test-first, edge cases, a regression test per bug, the full suite). Like lean, it applies from the next session, `/clear` or compaction, and a project can pin it in `.claude/helm/testing`.
@@ -78,7 +78,7 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 
 ## 🧭 Deck
 
-- Each approved `/helm:task` re-anchors the task and resets drift.
+- Each approved `/helm:brief` re-anchors the task and resets drift.
 - Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. Drift is not drawn; at 0.70 helm suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 - Every number comes from the engine or git.
 
@@ -96,7 +96,7 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 
 | Command | What it does |
 | --- | --- |
-| `/helm:task <request>` | The one to work with: give it a task, it builds a complete prompt, and once you approve, "go" runs it |
+| `/helm:brief <request>` | The one to work with: give it a task, it builds a complete prompt, and once you approve, "go" runs it |
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
 
 ## 📊 Bench
@@ -119,7 +119,7 @@ sh bench/test.sh                        # free self-test: every check fails on t
 - **Results:** one JSONL row per run in `bench/results.jsonl` (date, sha, model, task, arm, run, pass, token counts, `cost_usd`, `duration_ms`, turns). Rows from a dirty tree get a `-dirty` sha. The file is yours to commit or not; `bench/results.sample.jsonl` holds invented numbers that only demo the report.
 - **Report:** per model, per task and TOTAL: pass (runs passed/run), and the median tokens (input + output + cache read + cache creation), cost (the engine's estimate) and wall time, for helm and baseline, the delta (helm - baseline), delta %, and the same delta % for the previous sha, to see whether helm got better or worse. TOTAL sums the task medians.
 - **Costs:** about $0.05-0.11 per run on sonnet, so roughly $3 for a full run; each run is capped at `BUDGET=1` USD. Needs `claude` and `jq`.
-- **Limits:** 4 small tasks and 3 runs is a smoke signal, not statistics; compare only runs with the same model; drift and `/helm:task` are not measured; runs use `acceptEdits` plus Bash in a throwaway dir, so they can run commands.
+- **Limits:** 4 small tasks and 3 runs is a smoke signal, not statistics; compare only runs with the same model; drift and `/helm:brief` are not measured; runs use `acceptEdits` plus Bash in a throwaway dir, so they can run commands.
 
 ## 🛠️ Developing
 

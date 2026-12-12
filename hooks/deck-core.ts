@@ -92,7 +92,7 @@ export function addSkill(list: DeckSkill[] | undefined, s: DeckSkill): DeckSkill
   return [...(list ?? []).filter(x => x.name !== s.name), s].slice(-4)
 }
 
-/** The skill a prompt like "/helm:task foo" runs. Plugin skills have a ':'; a bare name counts only when known. */
+/** The skill a prompt like "/helm:brief foo" runs. Plugin skills have a ':'; a bare name counts only when known. */
 export function skillCommand(text: string, known?: Iterable<string>): string | undefined {
   const m = /^\s*\/([^\s/]+)/.exec(text)
   if (!m) return undefined
