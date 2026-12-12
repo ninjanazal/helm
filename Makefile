@@ -5,7 +5,7 @@ HELM := sh scripts/helm.sh
 .DEFAULT_GOAL := help
 # Optional presets, passed through to the script: SCOPE=local|user PROJECT=<dir> FROM=here|github PIECES="…" HELM_YES=1
 export SCOPE PROJECT FROM PIECES HELM_YES
-# make bench options: TASKS="a b" RUNS=3 MODEL=sonnet EFFORT=medium DRY=1 (list only) REPORT=1 (report only)
+# make bench options: TASKS="a b" RUNS=1 MODEL=sonnet EFFORT=medium DRY=1 (list only) REPORT=1 (report only)
 export TASKS RUNS MODEL EFFORT DRY REPORT ARMS ARM VS
 
 .PHONY: help setup remove status check bench

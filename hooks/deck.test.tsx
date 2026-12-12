@@ -863,6 +863,17 @@ test('judge wiring: not asked before it is due, asked once it is due with a task
   expect(calls.length).toBe(1)
 })
 
+test('judge wiring: a failed call (no reply) is asked once and does not break the next turn (the recorded note is covered only through applyJudge)', async ($, on) => {
+  const calls = stubJudge(on, '')
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'reset' } as never)
+  await $.prompt.submit({ text: 'Fix the grid snapping bug' })
+  await turns($, 2)
+  await $.prompt.submit({ text: 'check the invoice billing refund tax flow' })
+  await flush()
+  expect(calls.length).toBe(1)
+  await turns($, 1) // the failed call left nothing in flight and did not throw: the deck still takes turns
+})
+
 const base = (x: Partial<DeckState> = {}): DeckState => ({ turns: 4, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], mix: { ...ZERO_MIX }, task: 'fix grid', taskAt: 7, ...x })
 const scoreOf = (s: DeckState) => driftOf({ ctxPct: 10, local: 0, turns: s.turns, compactions: s.compactions, judge: s.judge }).score
 

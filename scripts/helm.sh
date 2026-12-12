@@ -128,7 +128,7 @@ install_tokeneconomizer() {
   [ "$SCOPE" = user ] && g=' --global'
   if [ -z "$t" ]; then miss 'TokenEconomizer facts not turned on: no te launcher found'
   elif "$t" --host claude config$g set microskills=on; then facts=1
-  else miss "TokenEconomizer facts not turned on: run $t config$g set microskills=on"; fi
+  else miss "TokenEconomizer facts not turned on: run $t --host claude config$g set microskills=on"; fi
   say "  ${D}TokenEconomizer makes its own judge model calls (extra cost)${facts:+, including micro-skill facts every 3 sessions (te config set microskills=envfacts stops that)}, and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
 }
 

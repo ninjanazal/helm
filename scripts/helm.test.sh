@@ -158,9 +158,9 @@ reset; printf '1\n\n' | PIECES=tokeneconomizer runk setup; e=$?
 [ $e -eq 0 ] && has "$T/out" 'facts not turned on' && has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer without a launcher warns and continues' || bad 'setup: tokeneconomizer without a launcher warns and continues'
 mkfail() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\nexit 1\n' > "$1"; chmod +x "$1"; }
 reset; mkfail "$T/tehome/bin/te"; printf '1\n\n' | SCOPE=user PIECES=tokeneconomizer runk setup
-has "$T/out" "run $T/tehome/bin/te config --global set microskills=on" && ! has "$T/out" 'micro-skill facts' && ok 'setup: user scope facts failure names launcher and --global, drops facts note' || bad 'setup: user scope facts failure names launcher and --global, drops facts note'
+has "$T/out" "run $T/tehome/bin/te --host claude config --global set microskills=on" && ! has "$T/out" 'micro-skill facts' && ok 'setup: user scope facts failure names launcher and --global, drops facts note' || bad 'setup: user scope facts failure names launcher and --global, drops facts note'
 reset; mkfail "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
-has "$T/out" "run $T/tehome/bin/te config set microskills=on" && ! has "$T/out" 'te config --global' && ok 'setup: local scope facts failure names launcher without --global' || bad 'setup: local scope facts failure names launcher without --global'
+has "$T/out" "run $T/tehome/bin/te --host claude config set microskills=on" && ! has "$T/out" 'te config --global' && ok 'setup: local scope facts failure names launcher without --global' || bad 'setup: local scope facts failure names launcher without --global'
 reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
 has "$T/out" 'micro-skill facts' && ok 'setup: facts note shown when facts turned on' || bad 'setup: facts note shown when facts turned on'
 reset; sh scripts/helm.sh status > "$T/out" 2>&1

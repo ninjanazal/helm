@@ -65,7 +65,19 @@ export async function migrateToHelm(io: MigrateIo, root: string): Promise<Migrat
     knowledgeExists = true
     for (const name of docsNames) {
       if (name === 'task.md') continue
-      if (knowledgeNames.includes(name)) { kept.push(`knowledge/${name}`); continue } // never overwrite
+      if (knowledgeNames.includes(name)) {
+        // a folder on both sides (sessions/) is merged one level down: only the colliding files stay behind
+        const both = (await probe(['test', '-d', `${docs}/${name}`])) && (await probe(['test', '-d', `${knowledge}/${name}`]))
+        if (!both) { kept.push(`knowledge/${name}`); continue } // never overwrite
+        const have = (await io.list(`${knowledge}/${name}`)) ?? []
+        let left = 0
+        for (const f of (await io.list(`${docs}/${name}`)) ?? []) {
+          if (have.includes(f)) { kept.push(`knowledge/${name}/${f}`); left++; continue }
+          if (!(await step(`${name}/${f}`, ['mv', `${docs}/${name}/${f}`, `${knowledge}/${name}/`]))) return done()
+        }
+        if (left === 0) await io.run(['rmdir', `${docs}/${name}`]) // a kept leftover keeps it non-empty: failure is fine
+        continue
+      }
       if (!(await step(name, ['mv', `${docs}/${name}`, `${knowledge}/`]))) return done()
     }
     if (docsNames.includes('task.md')) {

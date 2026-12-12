@@ -223,3 +223,35 @@ test('migrate: one colliding entry is kept and reported; every other entry still
   expect(io.calls).toContainEqual(['mv', `${DOCS}/vision.md`, `${KNOW}/`])
   expect(io.calls.some((a) => a[0] === 'mv' && a[1].endsWith('decisions.md'))).toBe(false)
 })
+
+test('migrate: a folder on both sides (sessions/) is merged; only the colliding file stays behind', async () => {
+  const io = fakeIo(
+    { [DOCS]: ['sessions'], [KNOW]: ['sessions'], [`${DOCS}/sessions`]: ['a.md', 'b.md'], [`${KNOW}/sessions`]: ['b.md'] },
+    { files: GI, ok: (argv) => (argv[0] === 'test' && argv[1] === '-d' && argv[2].endsWith('/sessions') ? true : undefined) },
+  )
+  const m = await migrateToHelm(io, ROOT)
+  expect(m.reason).toBeUndefined()
+  expect(m.moved).toBe(true)
+  expect(m.kept).toEqual(['knowledge/sessions/b.md'])
+  expect(io.calls).toContainEqual(['mv', `${DOCS}/sessions/a.md`, `${KNOW}/sessions/`])
+  expect(io.calls.some((a) => a[0] === 'mv' && a[1].endsWith('b.md'))).toBe(false)
+  expect(io.calls.some((a) => a[0] === 'rmdir' && a[1].endsWith('/sessions'))).toBe(false)
+})
+
+test('migrate: a collision that is not a folder on both sides is still kept whole', async () => {
+  const io = fakeIo({ [DOCS]: ['sessions'], [KNOW]: ['sessions'] }, { files: GI })
+  const m = await migrateToHelm(io, ROOT)
+  expect(m.kept).toEqual(['knowledge/sessions'])
+  expect(mutating(io.calls).some((a) => a[0] === 'mv')).toBe(false)
+})
+
+test('migrate: a folder on both sides with no colliding file moves whole and its source is removed', async () => {
+  const io = fakeIo(
+    { [DOCS]: ['sessions'], [KNOW]: ['sessions'], [`${DOCS}/sessions`]: ['a.md'], [`${KNOW}/sessions`]: ['b.md'] },
+    { files: GI, ok: (argv) => (argv[0] === 'test' && argv[1] === '-d' && argv[2].endsWith('/sessions') ? true : undefined) },
+  )
+  const m = await migrateToHelm(io, ROOT)
+  expect(m.kept).toEqual([])
+  expect(io.calls).toContainEqual(['mv', `${DOCS}/sessions/a.md`, `${KNOW}/sessions/`])
+  expect(io.calls).toContainEqual(['rmdir', `${DOCS}/sessions`])
+})

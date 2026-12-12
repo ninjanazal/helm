@@ -1,6 +1,6 @@
 #!/bin/sh
 # bench/run.sh: run every task x arm (helm | baseline) x run with headless `claude -p`, check the result, append JSONL rows.
-#   TASKS="a b"  tasks to run (default: all in bench/tasks)      RUNS=3     repeats per task and arm
+#   TASKS="a b"  tasks to run (default: all in bench/tasks)      RUNS=1     repeats per task and arm
 #   MODEL=sonnet model alias or id                               EFFORT=medium
 #   DRY=1        list what would run, call nothing               RESULTS=<file>  (default bench/results.jsonl)
 #   BUDGET=1     max USD per run (claude --max-budget-usd)       CLAUDE=claude   binary (tests point it at a stub)
@@ -12,7 +12,7 @@
 # and MCP servers out of both arms; --no-session-persistence keeps your ~/.claude free of bench sessions.
 
 B=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$B")
-RUNS=${RUNS:-3}; MODEL=${MODEL:-sonnet}; EFFORT=${EFFORT:-medium}; BUDGET=${BUDGET:-1}
+RUNS=${RUNS:-1}; MODEL=${MODEL:-sonnet}; EFFORT=${EFFORT:-medium}; BUDGET=${BUDGET:-1}
 ARMS=${ARMS:-helm baseline}; RESULTS=${RESULTS:-$B/results.jsonl}; CLAUDE=${CLAUDE:-claude}
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
