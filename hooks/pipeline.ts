@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { projectRoot } from './root'
 
-/** Pipeline: a system-prompt section routing the workflow to mattpocock-skills. */
+/** Pipeline: helm's short rules section, plus the skill names the deck's suggestions use. */
 
 export const PIPELINE_ID = 'helm:pipeline'
 
@@ -18,19 +18,12 @@ export const SKILL = {
   commit: 'helm:commit',
 } as const
 
-/** The section text. */
+/** The section text: only the rules a skill description can not carry. Skills route themselves. */
 export function pipelineText(): string {
-  return ['# Pipeline',
-    `- Design: ${SKILL.grilling}.`,
-    '- Plan: the /helm:prompt contract (plus Claude Code plan mode).',
-    `- Build: Workload units, ${SKILL.tdd} per slice.`,
-    `- Bug or failing test: ${SKILL.diagnose}.`,
-    '- Before done: run the <acceptance> checks and the repo checks (make check or similar); evidence before claims.',
-    `- Review: ${SKILL.review}; always the qualified name, never bare \`code-review\`.`,
-    `- Ship: ${SKILL.commit}, then ${SKILL.pr} for the PR body. Never push or open a PR; hand over the body.`,
-    `- Commits: host only, via ${SKILL.commit}; never git commit directly, never sub agents.`,
-    '- Only helm:* skills are run by the person; invoke every other skill yourself.',
-    '- Fallback: a named skill missing from your list is skipped.'].join('\n')
+  return ['# Rules',
+    '- Before saying done, run the task\'s check (make check or similar) and show its output.',
+    `- Commits go through ${SKILL.commit}, which the person runs; sub agents do not commit.`,
+    '- Do not push or open a PR; hand over the PR body.'].join('\n')
 }
 
 /** True when the project root has the issue tracker set up. */

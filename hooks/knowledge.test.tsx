@@ -52,22 +52,26 @@ const fake = (files: Record<string, string>, store: Record<string, unknown> = {}
   process: { run: async (c: string[]) => (c[1] === 'rev-parse' ? { exitCode: 1, stdout: '', stderr: '' } : { exitCode: 0, stdout: 'src/a.ts\nlib/b.ts\n', stderr: '' }) },
 }) as never
 
-test('knowledge: section is the summary, under 2048 bytes, with a pending line when set', async () => {
+test('knowledge: section is the latest vision line and the pointer, under 600 bytes, with a pending line when set', async () => {
   const files: Record<string, string> = {
-    '/p/.claude/helm/knowledge/vision.md': '- small\n',
+    '/p/.claude/helm/knowledge/vision.md': '- old goal\n- small\n',
+    '/p/.claude/helm/knowledge/direction.md': 'some direction\n',
     '/p/.claude/helm/knowledge/decisions.md': Array.from({ length: 40 }, (_, i) => `- 2026-01-01 decided ${i} ${'x'.repeat(100)} — why: ${'y'.repeat(100)} — files: a.ts — session: s1`).join('\n') + '\n',
   }
   const store: Record<string, unknown> = {}
   const $ = fake(files, store)
   const sec = await knowledgeSection($)
   expect(sec).toContain('Vision: small')
-  expect(sec).toContain('Graph before grep')
+  expect(sec).not.toContain('old goal')
+  expect(sec).not.toContain('Direction')
+  expect(sec).not.toContain('Areas')
+  expect(sec).toContain('Knowledge first')
   expect(sec).not.toContain('Retro pending')
-  expect(new TextEncoder().encode(sec).length).toBeLessThanOrEqual(2048)
+  expect(new TextEncoder().encode(sec).length).toBeLessThanOrEqual(600)
   store['knowledge.retroPending'] = 's9'
   const p = await knowledgeSection($)
   expect(p).toContain('Retro pending for session s9: run /helm:retro.')
-  expect(new TextEncoder().encode(p).length).toBeLessThanOrEqual(2048)
+  expect(new TextEncoder().encode(p).length).toBeLessThanOrEqual(600)
   expect(files['/p/.claude/helm/knowledge/index.md']).toBeUndefined()
 })
 
@@ -171,7 +175,7 @@ test('knowledge: add writes folder notes into graph.json; case-different topic u
   expect(g.nodes['x'].note).toBe('auth: two')
   expect(g.nodes['src/missing.ts'].note).toBe('old: z')
   const sec = await knowledgeSection($)
-  expect(sec.includes('Graph before grep')).toBe(true)
+  expect(sec.includes('Knowledge first')).toBe(true)
   expect(await knowledgeSet($, { action: 'stale' })).toContain('old')
   expect(await knowledgeSet($, { action: 'status' })).toContain('100% coverage')
   expect(await knowledgeSet($, { action: 'remove', topic: 'OLD' })).toBe('removed: OLD')
@@ -183,7 +187,7 @@ test('knowledge: index.md stays the committed source; notes are overlaid, sectio
   const files: Record<string, string> = { [idx]: '# K\n- deck: hooks/deck.ts — the pane\n' }
   const $ = fake(files)
   const before = JSON.stringify(files)
-  expect(await knowledgeSection($)).toContain('Graph before grep')
+  expect(await knowledgeSection($)).toContain('Knowledge first')
   expect(JSON.stringify(files)).toBe(before)
   expect(files[idx]).toContain('- deck:')
   expect(await knowledgeSet($, { action: 'find', text: 'pane' })).toContain('hooks/deck.ts')
@@ -382,7 +386,7 @@ test('knowledge: term appends to Language and replace keeps _Avoid_', async () =
 
 test('knowledge: section states the capture triggers', async () => {
   const sec = await knowledgeSection(fake({}))
-  expect(sec).toContain('add (topic, paths, note) new area; term defined term; approve {vision} stated goal; retro at wrap-up.')
+  expect(sec).toContain('Capture with that tool: add a new area, term a defined term, approve a stated goal; retro at wrap-up.')
 })
 
 test('knowledge: last access is recorded and shown by status', async () => {

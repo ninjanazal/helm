@@ -7,9 +7,8 @@ import type { DeckData, FeedItem, Phase, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
 import { readLevel as readCalm } from './calm'
-import { readMode } from './workload'
 import { readLevel as readTesting } from './testing'
-import { readAdvisor, readAdvisorModel } from './advisor'
+import { readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
 import type { parseVerdict } from './judge'
@@ -93,16 +92,8 @@ async function poll($: EngineInterface) {
     await set($, s => (s.calm === calm ? s : { ...s, calm }))
   })
   await quiet(async () => {
-    const workload = await readMode($)
-    await set($, s => (s.workload === workload ? s : { ...s, workload }))
-  })
-  await quiet(async () => {
     const testing = await readTesting($)
     await set($, s => (s.testing === testing ? s : { ...s, testing }))
-  })
-  await quiet(async () => {
-    const advisor = await readAdvisor($)
-    await set($, s => (s.advisor === advisor ? s : { ...s, advisor }))
   })
   await quiet(async () => {
     const advisorModel = await readAdvisorModel($)
@@ -472,10 +463,10 @@ export async function deckOpenNow($: EngineInterface): Promise<string> {
 }
 
 /** Re-anchors the task: drift and turn counts start again from it. */
-export async function deckTask($: EngineInterface, text?: string, title?: string): Promise<string> {
+export async function deckTask($: EngineInterface, text?: string, title?: string, check?: string): Promise<string> {
   const now = await $.clock.now()
   if (text?.trim()) { lastTry = undefined; lastAsks = [] }
-  await set($, s => anchorTask(s, text, title, now))
+  await set($, s => ({ ...anchorTask(s, text, title, now), check }))
   return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }
 

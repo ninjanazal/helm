@@ -1,10 +1,8 @@
 import type { EngineInterface } from 'claude-code'
-import { engineIo, setTask } from './task'
+import { detectCheck, engineIo, setTask } from './task'
 import { projectRoot } from './root'
 import { leanSet } from './lean'
 import { calmSet } from './calm'
-import { workloadSet } from './workload'
-import { advisorSet } from './advisor'
 import { testingSet } from './testing'
 import { KNOW_READ, KNOW_WRITE, knowledgeSet } from './knowledge'
 import { deckData, deckOpenNow, deckReset, deckSet, deckTask } from './deck'
@@ -29,8 +27,6 @@ export function toolArgs(e: object): Record<string, unknown> {
 const MODES: Record<string, string[]> = {
   lean: ['on', 'off', 'lite', 'full', 'status'],
   calm: ['on', 'off', 'status'],
-  workload: ['off', 'sometimes', 'always', 'status'],
-  advisor: ['low', 'mid', 'high', 'status'],
   testing: ['off', 'light', 'thorough', 'status'],
 }
 
@@ -54,7 +50,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
   })
   await $.tool.register({
     name: 'mode',
-    description: 'Helm mode. lean: on|off|lite|full|status; calm: on|off|status; workload: off|sometimes|always|status; advisor: low|mid|high|status; testing: off|light|thorough|status.',
+    description: 'Helm mode. lean: on|off|lite|full|status; calm: on|off|status; testing: off|light|thorough|status.',
     inputSchema: {
       type: 'object',
       required: ['mode', 'action'],
@@ -161,8 +157,6 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     if (!actions.includes(a)) return toolText(`Error: ${mode} action is one of ${actions.join(', ')}.`, true)
     if (mode === 'lean') return toolText(await leanSet($, a === 'on' ? 'full' : a))
     if (mode === 'calm') return toolText(await calmSet($, a))
-    if (mode === 'workload') return toolText(await workloadSet($, a))
-    if (mode === 'advisor') return toolText(await advisorSet($, a))
     return toolText(await testingSet($, a))
   }
   if (tool === 'mcp__helm__knowledge') {
@@ -175,8 +169,9 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
     const goal = str(args.goal)?.trim()
     if (!prompt || !goal) return toolText('Error: set_task needs prompt and goal.', true)
     const root = await projectRoot($)
-    await setTask(engineIo($), root, prompt, goal)
-    await deckTask($, goal, cutTitle(args.title))
+    const check = await detectCheck(engineIo($), root).catch(() => undefined)
+    await setTask(engineIo($), root, prompt, goal, check)
+    await deckTask($, goal, cutTitle(args.title), check)
     return toolText(`Task saved: ${goal}. Say "go" to work on it here.`)
   }
   return undefined

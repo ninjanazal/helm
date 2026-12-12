@@ -9,7 +9,7 @@ export const SPECS = `${K}/specs.md`
 export const SPECS_DIR = `${K}/specs`
 export const SESSIONS_DIR = `${K}/sessions`
 
-const QUERY = 'Graph before grep/glob/read: mcp__helm__knowledge find <term>, graph <area>; past decisions: why <file or area>; search files only for what it leaves unanswered.'
+const QUERY = 'Knowledge first: mcp__helm__knowledge find <term>, graph <area>, why <file>; search files only for what it leaves open.'
 const enc = new TextEncoder()
 const bytes = (s: string) => enc.encode(s).length
 

@@ -2,19 +2,17 @@ import { helmIsOn, deckCleared, deckData, deckMeasure, deckMigrated, deckOpen, d
 import type { Register } from 'claude-code'
 import { leanText, readLevel, LEAN_ID } from './lean'
 import { calmText, readLevel as readCalm, CALM_ID } from './calm'
-import { WORKLOAD_ID, workloadSection } from './workload'
-import { ADVISOR_ID, advisorSection } from './advisor'
 import { PIPELINE_ID, pipelineSection } from './pipeline'
 import { TESTING_ID, testingSection } from './testing'
 import { KNOWLEDGE_ID, knowledgeSection, knowledgeSessionEnd, knowledgeSessionStart, refreshKnowledgeGraph } from './knowledge'
 import { TABLES_ID, tablesSection } from './tables'
-import { autoSkillText, withoutGrilling } from './autoskill'
+import { autoSkillText } from './autoskill'
 import { suggestSkills, type DeckData } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 import { engineMigrateIo, migrateToHelm } from './migrate'
 import { projectRoot } from './root'
 
-const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, WORKLOAD_ID, TESTING_ID, ADVISOR_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
+const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, TESTING_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
 
 export const FALLBACK_HEADER = 'helm standing instructions (prompt.compose was skipped):'
 
@@ -31,9 +29,7 @@ export async function helmSections($: Ctx): Promise<{ id: string; text: string }
   const table: [string, () => Promise<string | undefined>][] = [
     [LEAN_ID, async () => leanText(await readLevel($))],
     [CALM_ID, async () => calmText(await readCalm($))],
-    [WORKLOAD_ID, () => workloadSection($)],
     [TESTING_ID, () => testingSection($)],
-    [ADVISOR_ID, () => advisorSection($)],
     [PIPELINE_ID, () => pipelineSection($)],
     [KNOWLEDGE_ID, () => knowledgeSection($)],
     [TABLES_ID, () => tablesSection($)],
@@ -99,7 +95,7 @@ export const register: Register = (on, options) => {
     return r
   }).catch(($, e, next) => next(e))
 
-  // Lean mode, calm mode, workload and testing: one session-scope section each appended to the system prompt. Falls through on any error.
+  // Lean mode, calm mode and testing: one session-scope section each appended to the system prompt. Falls through on any error.
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
     fallback.composeSeen = true
@@ -118,7 +114,7 @@ export const register: Register = (on, options) => {
         const d = await deckData($)
         const text = await fallbackText($, d)
         if (text) parts.push(text)
-        const hint = autoSkillText(withoutGrilling(suggestSkills(d, Date.now()), d.skills, d.taskAt), session)
+        const hint = autoSkillText(suggestSkills(d, Date.now()), session)
         if (hint) parts.push(hint)
       }
     } catch { /* display only */ }

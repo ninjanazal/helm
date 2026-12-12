@@ -1,26 +1,21 @@
 import { expect, test } from 'claude-code/testing'
 import { leanText } from './lean'
-import { workloadText } from './workload'
 import { testingText } from './testing'
-import { advisorText } from './advisor'
 import { calmText } from './calm'
+import { pipelineText } from './pipeline'
 
-// Bytes of the four injected sections at their largest level, measured before the shortening (772 + 1623 + 305 + 767).
-const BASELINE = 3467
-const BUDGET = 2920 // new total (2912) rounded up to the next 20
+// helm's standing sections at their largest level: lean full, testing (largest), calm on, the rules section.
+// Measured 1359 bytes after workload and advisor were removed and the pipeline cut to three rules (2026-12-12).
+// The knowledge section has its own 600-byte cap (hooks/knowledge.test.tsx).
+const BUDGET = 1380
 const bytes = (s?: string) => new TextEncoder().encode(s ?? '').length
-const sizes = () => ({
-  lean: bytes(leanText('full')),
-  workload: bytes(workloadText('always', true)),
-  testing: Math.max(...(['off', 'light', 'thorough'] as const).map(l => bytes(testingText(l)))),
-  advisor: bytes(advisorText('high')),
-})
 
-test('sections: the largest level of each fits the budget and is at most 85% of the baseline', () => {
-  const s = sizes()
-  const total = s.lean + s.workload + s.testing + s.advisor
+test('sections: lean, testing, calm and rules together fit the budget', () => {
+  const total = bytes(leanText('full'))
+    + Math.max(...(['off', 'light', 'thorough'] as const).map(l => bytes(testingText(l))))
+    + bytes(calmText('on'))
+    + bytes(pipelineText())
   expect(total).toBeLessThanOrEqual(BUDGET)
-  expect(total).toBeLessThanOrEqual(0.85 * BASELINE)
 })
 
 test('sections: calm fits its own 700-byte cap', () => {

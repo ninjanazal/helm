@@ -42,15 +42,13 @@ export type DeckData = {
   lean?: 'off' | 'lite' | 'full'
   /** helm's calm level, as stored (it applies from the next session or /clear). */
   calm?: 'off' | 'on'
-  /** helm's workload mode, as stored (it applies from the next session or /clear). */
-  workload?: 'off' | 'sometimes' | 'always'
   /** helm's testing level, as stored. */
   testing?: 'off' | 'light' | 'thorough'
-  /** helm's advisor level, as stored. */
-  advisor?: 'low' | 'mid' | 'high'
   /** The model the built-in advisor runs on (Claude Code's `advisorModel` setting). */
   advisorModel?: string
-  /** Cumulative sub-agent tokens; with the main tokens it gives the delegated share. */
+  /** The task's pass/fail check command, detected when the task was set. */
+  check?: string
+  /** Cumulative sub-agent tokens. */
   delegated?: number
   branch?: string
   /** Working tree vs HEAD: changed files (tracked and untracked) and the tracked lines added and removed. */
@@ -420,21 +418,12 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
   }
   const modes: Line[] = []
   if (d.lean) modes.push(choice('lean', ['off', 'lite', 'full'], d.lean))
-  if (d.workload) {
-    const chip = choice('workload', ['off', 'sometimes', 'always'], d.workload)
-    const dl = d.delegated ?? 0, main = d.tokens.input + d.tokens.cacheWrite + d.tokens.output
-    if (dl > 0 && dl + main > 0) chip.push({ t: ` ${Math.round((100 * dl) / (main + dl))}%${narrow ? '' : ' delegated'}`, d: true, b: true })
-    modes.push(chip)
-  }
   if (d.testing) modes.push(choice('testing', ['off', 'light', 'thorough'], d.testing))
-  if (d.advisor) {
-    const chip = choice('advisor', ['low', 'mid', 'high'], d.advisor)
-    if (d.advisorModel) {
-      const name = d.advisorModel.replace(/^claude-/, '').replace(/-\d{8}$/, '')
-      const a = modelRank(d.advisorModel), m = modelRank(d.model)
-      chip.push({ t: ' ' }, { t: name, b: true })
-      if (a !== undefined && m !== undefined) chip.push(a < m ? { t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true } : a === m ? { t: ' =', d: true } : { t: '' })
-    }
+  if (d.advisorModel) {
+    const name = d.advisorModel.replace(/^claude-/, '').replace(/-\d{8}$/, '')
+    const a = modelRank(d.advisorModel), m = modelRank(d.model)
+    const chip: Line = [{ t: 'advisor ', d: true }, { t: name, b: true }]
+    if (a !== undefined && m !== undefined) chip.push(a < m ? { t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true } : a === m ? { t: ' =', d: true } : { t: '' })
     modes.push(chip)
   }
   // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one), calm centred alone

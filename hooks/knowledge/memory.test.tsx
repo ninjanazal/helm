@@ -27,10 +27,10 @@ test('memory: summary omits decisions, fits 2048, ends with query line', () => {
   const md = Array.from({ length: 8 }, (_, i) => formatDecision(d(i))).join('\n')
   const s = memorySummary({ vision: 'V', direction: 'D', areas: ['hooks', 'skills'] })
   expect(s).not.toContain('decide')
-  expect(s.endsWith('Graph before grep/glob/read: mcp__helm__knowledge find <term>, graph <area>; past decisions: why <file or area>; search files only for what it leaves unanswered.')).toBe(true)
+  expect(s.endsWith('Knowledge first: mcp__helm__knowledge find <term>, graph <area>, why <file>; search files only for what it leaves open.')).toBe(true)
   const big = memorySummary({ vision: 'v'.repeat(3000), areas: ['x'.repeat(500)] })
   expect(new TextEncoder().encode(big).length).toBeLessThanOrEqual(2048)
-  expect(big.endsWith('what it leaves unanswered.')).toBe(true)
+  expect(big.endsWith('what it leaves open.')).toBe(true)
 })
 
 test('memory: long vision line is truncated, not dropped', () => {
@@ -38,6 +38,6 @@ test('memory: long vision line is truncated, not dropped', () => {
   expect(s.startsWith('Vision: VVV')).toBe(true)
   expect(s).toContain('…')
   expect(s).toContain('Areas: hooks')
-  expect(s.endsWith('what it leaves unanswered.')).toBe(true)
+  expect(s.endsWith('what it leaves open.')).toBe(true)
   expect(new TextEncoder().encode(s).length).toBeLessThanOrEqual(2048)
 })

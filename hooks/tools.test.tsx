@@ -20,8 +20,8 @@ test('tools: a non-helm tool name is not handled', async () => {
   expect(await handleHelmTool(fake(), 'mcp__other__mode', { action: 'status' })).toBe(undefined)
 })
 
-test('status: lean, workload, testing and advisor each return a text result', async () => {
-  for (const mode of ['lean', 'calm', 'workload', 'testing', 'advisor']) {
+test('status: lean, calm and testing each return a text result', async () => {
+  for (const mode of ['lean', 'calm', 'testing']) {
     const r = await handleHelmTool(fake(), 'mcp__helm__mode', { mode, action: 'status' }) as { result?: string }
     expect(typeof r.result).toBe('string')
     expect(r.result!.length).toBeGreaterThan(0)

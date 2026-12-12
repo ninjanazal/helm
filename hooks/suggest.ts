@@ -2,8 +2,10 @@ import { SKILL } from './pipeline'
 import type { DeckData, FeedItem } from './deck-core'
 import type { SkillSuggestion } from './autoskill'
 
-/** Only helm:* skills are run by the person; every other suggested skill is invoked by the model (auto). */
-const isAuto = (name: string) => !name.startsWith('helm:')
+/** Only retro is auto (the knowledge store depends on it); every other suggestion is shown, never pushed to the model. */
+const isAuto = (name: string) => name === 'retro'
+/** Model-run skills (not helm:*): once one ran since the latest edit or test, it is not suggested again. */
+const modelRun = (name: string) => !name.startsWith('helm:')
 
 /** Skills that fit what the session is doing now, in priority order, at most 3. Used skills are skipped. */
 export function suggestSkills(d: DeckData, now: number): SkillSuggestion[] {
@@ -23,8 +25,6 @@ export function suggestSkills(d: DeckData, now: number): SkillSuggestion[] {
     [d.feed.filter(f => f.kind === 'run' && f.note === 'exit≠0' && f.at >= since && f.at >= t0).length >= 2, SKILL.diagnose, 'commands failing'],
     [checksPass && !reviewed, SKILL.review, 'checks pass, unreviewed'],
     [checksPass && !!reviewed, SKILL.commit, 'checks pass, uncommitted'],
-    [!!d.task && !edit && !(d.skills ?? []).some(s => s.at >= t0), SKILL.grilling, 'new task, not grilled'],
-    [d.testing !== 'off' && !!edit && !test, SKILL.tdd, 'building, no test yet'],
     [committed, SKILL.pr, 'committed, no PR body'],
     [ctxPct >= 80, 'retro', 'context near full'],
     [committed && test?.tone === 'good', 'retro', 'commit landed, checks pass'],
@@ -32,7 +32,7 @@ export function suggestSkills(d: DeckData, now: number): SkillSuggestion[] {
   const out: SkillSuggestion[] = []
   const anchor = Math.max(edit?.at ?? -Infinity, test?.at ?? -Infinity, t0)
   for (const [ok, name, why] of cands) {
-    const ranSince = isAuto(name) && (d.skills ?? []).some(s => s.name === name && s.at >= anchor)
+    const ranSince = modelRun(name) && (d.skills ?? []).some(s => s.name === name && s.at >= anchor)
     if (ok && !used.has(name) && !ranSince && !out.some(o => o.name === name)) out.push({ name, why, auto: isAuto(name) })
     if (out.length === 3) break
   }

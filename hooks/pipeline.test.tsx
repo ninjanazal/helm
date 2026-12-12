@@ -1,16 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import { pipelineText, trackerFor, trackerReady } from './pipeline'
 
-test('pipeline: routes to mattpocock-skills only, within 800 bytes', async () => {
+test('pipeline: three rules (check, commit, push), no skill routing, within 300 bytes', async () => {
   const t = pipelineText()
-  expect(t).not.toContain('superpowers')
-  expect(t.length).toBeLessThanOrEqual(800)
-  expect(t).toContain('Design: mattpocock-skills:grilling')
-  expect(t).toContain('Never push or open a PR')
-  expect(t).toContain('never git commit directly')
-  expect(t).toContain('invoke every other skill yourself')
-  expect(t).toContain('named skill missing from your list is skipped')
-  expect(t).not.toContain('user-only')
+  expect(t.length).toBeLessThanOrEqual(300)
+  expect(t).toContain('make check')
+  expect(t).toContain('helm:commit')
+  expect(t).toContain('push')
+  expect(t).not.toContain('mattpocock-skills')
+  expect(t).not.toMatch(/MUST|IMPORTANT/)
   const fake = (files: string[]) => ({ fs: { read: async (p: string) => { if (!files.includes(p)) throw new Error('ENOENT'); return '' } } }) as never
   expect(await trackerReady(fake([]), '/p')).toBe(false)
   expect(await trackerReady(fake(['/p/docs/agents/issue-tracker.md']), '/p')).toBe(true)

@@ -13,7 +13,7 @@ test('prompt.compose: failing engine reads do not drop the other sections', asyn
   on('session.cwd', () => ({ value: '/proj' }) as never)
   on('fs.read', () => { throw new Error('boom') })
   on('store.get', (_, e) => {
-    if ((e as { key: string }).key === 'workload') throw new Error('boom')
+    if ((e as { key: string }).key === 'testing') throw new Error('boom')
     return { value: undefined }
   })
   const r = await $.prompt.compose({ promptModel: 'opus-5-5', outputStyle: null, tools: [], traits: [], surfaces: [], sections: [] } as never)
