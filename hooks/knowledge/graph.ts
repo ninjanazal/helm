@@ -255,10 +255,19 @@ export function shortestPath(g: Graph, from: string, to: string): string[] | und
   return from === to ? [from] : undefined
 }
 
-/** Nodes whose id, name or note contains text, case-insensitive. */
+/** Nodes matching any whitespace-separated token of text in id, name or note, best match first, case-insensitive. */
 export function findNodes(g: Graph, text: string, limit = 20): Node[] {
-  const t = text.toLowerCase()
-  return Object.values(g.nodes).filter(n => [n.id, n.name, n.note].some(s => s?.toLowerCase().includes(t))).slice(0, limit)
+  const tokens = [...new Set(text.toLowerCase().split(/\s+/).filter(Boolean))]
+  if (!tokens.length) return []
+  return Object.values(g.nodes)
+    .map(n => {
+      const hay = [n.id, n.name, n.note].map(s => s?.toLowerCase() ?? '')
+      return { n, score: tokens.filter(t => hay.some(h => h.includes(t))).length }
+    })
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score || +(a.n.kind === 'symbol') - +(b.n.kind === 'symbol') || a.n.id.length - b.n.id.length || (a.n.id < b.n.id ? -1 : 1))
+    .slice(0, limit)
+    .map(x => x.n)
 }
 
 /** One line per edge: `a —kind→ b [tag]`. */
