@@ -84,6 +84,16 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 - Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. From 0.50 the Session gauge reads drifting; 0.70 suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 - Every number comes from the engine or git; cost is the engine's own estimate.
 
+## 🤝 Coordinating sessions
+
+Several sessions in one folder coordinate instead of colliding. Nothing to set up: each session registers itself in `<git-common-dir>/helm/live.json` (title, state, files touched, signals).
+
+- **Who waits is inferred:** the session that touched a file first owns it while it is working. If another session tries to Edit/Write that file, the call is denied with "<peer> is editing <path>. Call mcp__helm__sync wait, then retry." Reads, Bash and other files are never blocked.
+- **`mcp__helm__sync`:** `peers` lists live sessions, `signal <name>` says work is ready (e.g. `lib-ready`), `wait [name]` blocks up to 60 s and returns `go` or `still waiting`. A waiting session is released when the owner goes idle, raises the signal it named, stops refreshing for 60 s (crashed), or after 3 minutes of being blocked. If two sessions wait on each other, the lowest session id goes first.
+- **Deck:** `⇄ <title> working` for each other session, and `⏸ waiting on <title>` while this one waits.
+- **Bash:** helm cannot block a Bash call, but after each one it records the files git shows as newly changed, so other sessions are denied on them from then on.
+- **Limits:** a session counts as working for its whole turn, including while it waits for you, so the 3-minute cap bounds that. Without git, sessions share a file under `/tmp`. Turning helm off turns coordination off.
+
 ## ⌨️ Commands
 
 | Command | What it does |

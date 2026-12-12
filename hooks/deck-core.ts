@@ -26,6 +26,9 @@ export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 export type Mix = { find: number; read: number; edit: number; run: number; test: number; know: number }
 export const ZERO_MIX: Mix = { find: 0, read: 0, edit: 0, run: 0, test: 0, know: 0 }
 export type DeckData = {
+  /** Other live sessions in this folder, and the titles this session waits for (see live.ts). */
+  peers?: { title: string; state: string }[]
+  waitingOn?: string[]
   /** This session's tool calls by kind, for the tool-mix strip. */
   mix?: Mix
   task?: string
@@ -451,6 +454,10 @@ export function deck(d: DeckData, w: number, frame: number, now: number): Sectio
     const edited = d.touched.filter(t => t.edited).length
     items.push([{ t: '✎ ', c: 'claude' }, { t: String(edited), b: true }, { t: ' edited', d: true }, ...(d.touched.length - edited ? [{ t: ` ${d.touched.length - edited} read`, d: true }] : [])])
   }
+  const cut = (t: string) => (t.length > 18 ? t.slice(0, 17) + '…' : t)
+  for (const p of (d.peers ?? []).slice(0, 2)) items.push([{ t: '⇄ ', c: 'claude' }, { t: cut(p.title), b: true }, { t: ` ${p.state}`, d: true }])
+  if ((d.peers?.length ?? 0) > 2) items.push([{ t: `+${d.peers!.length - 2} more`, d: true }])
+  if (d.waitingOn?.length) items.push([{ t: '⏸ ', c: 'warning' }, { t: 'waiting on ', d: true }, { t: d.waitingOn.map(cut).join(', '), b: true }])
   sec('head', '▣ TASK', 'claude', [centre(goal), ...flow(items, w).map(centre), ...(d.branch ? [centre([{ t: `⎇ ${d.branch}`, d: true }])] : []), ...box], ph.kind !== 'idle')
 
   // session: drift, context, limits, cost and tokens

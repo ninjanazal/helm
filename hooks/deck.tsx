@@ -16,6 +16,7 @@ import { knowledgeStats } from './knowledge'
 import type { KnowStats } from './knowledge'
 import { agentCard } from './knowledge/agents'
 import { projectRoot } from './root'
+import { liveBeat, livePeers, liveRefresh, liveState } from './live'
 
 /**
  * The deck pane: the session's health beside the chat. Every figure comes from the engine (session.measure,
@@ -75,6 +76,19 @@ function addFeed(s: DeckState, f: Omit<FeedItem, 'at'>, at: number): DeckState {
   return { ...s, feed: [...s.feed, { ...f, at }].slice(-20) }
 }
 
+// Coordination with other sessions in this folder (live.ts): the deck shows the peers and whom this session waits for.
+let liveView: Pick<DeckData, 'peers' | 'waitingOn'> = {}
+const livePeersNow = () => liveView
+
+/** Heartbeat: keeps this session's entry live, with the current task title, and refreshes the peers shown. */
+export async function liveSync($: EngineInterface) {
+  if (!deckIsOn) return
+  const s = await read($, state_)
+  await liveBeat($, s.title ?? s.task ?? '')
+  await liveRefresh($)
+  liveView = livePeers(await $.clock.now())
+}
+
 async function poll($: EngineInterface) {
   const cwd = await $.session.cwd().catch(() => undefined)
   const opts = cwd ? { cwd, timeoutMs: 3000 } : { timeoutMs: 3000 }
@@ -128,6 +142,7 @@ function view(s: DeckState): DeckData {
     drift: driftOf({ ctxPct: pct, local: localTopic(s.taskTerms, s.recent, touchedPaths(s)), turns: s.turns, compactions: s.compactions, judge: s.judge }),
     running,
     tracker,
+    ...livePeersNow(),
   }
 }
 
@@ -143,6 +158,7 @@ export const registerDeck: Register = on => {
       running = true
       phase = { kind: 'thinking' }
       const now = await $.clock.now()
+      if (deckIsOn) await quiet(() => liveState($, 'working'))
       await quiet(() => set($, s => ({ ...s, curDone: false, ask: undefined, cur: { ask: s.ask, cost0: s.cost, seq: '', at: now, tok0: totalTok(s), whole: 0, edits: 0 } })))
     }
     return next(e)
@@ -205,6 +221,7 @@ export async function deckStart($: EngineInterface) {
   const gen = ++tickGen
   $.clock.every(PANE_FRAME_MS, () => void (gen === tickGen && deckIsOn && running && quiet(() => update($, frame, f => f + 1))))
   $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => poll($))))
+  $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => liveSync($))))
   // /clear's reset closes panes after session.start returns, so an open right after next(e) can be undone:
   // reopen a few times once the session has settled (opening an open pane is a no-op).
   let reopens = 0
@@ -328,6 +345,7 @@ export async function deckTurnDone($: EngineInterface, e: { agentId?: string }) 
     return { ...s, turns: n, cost: cost ?? s.cost, curDone: true, history: [...(s.history ?? []), done].slice(-8), ctxSeries: addCtx(s.ctxSeries, s.ctx ? ctxPct(s) : undefined) }
   }))
   await quiet(() => update($, frame, f => f + 1))
+  if (deckIsOn) await quiet(() => liveState($, 'idle'))
 }
 
 /** A sub agent's step: counted on its own card, never in the main-session totals (see applyStep). */

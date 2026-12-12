@@ -1,4 +1,4 @@
-import { helmIsOn, deckCleared, deckData, deckMeasure, deckMigrated, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
+import { helmIsOn, liveSync, deckCleared, deckData, deckMeasure, deckMigrated, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
 import type { Register } from 'claude-code'
 import { leanText, readLevel, LEAN_ID } from './lean'
 import { calmText, readLevel as readCalm, CALM_ID } from './calm'
@@ -10,6 +10,7 @@ import { autoSkillText } from './autoskill'
 import { suggestSkills, type DeckData } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 import { engineMigrateIo, migrateToHelm } from './migrate'
+import { liveAfterBash, liveContext, liveEnd, liveGuard } from './live'
 import { projectRoot } from './root'
 
 const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, TESTING_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
@@ -77,6 +78,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     const r = await next(e)
     await knowledgeSessionEnd($).catch(() => {})
+    await liveEnd($)
     if (e.reason === 'clear') { fallback.sentAtCompactions = undefined; deckCleared($) }
     return r
   }).catch(($, e, next) => next(e))
@@ -111,9 +113,12 @@ export const register: Register = (on, options) => {
     try {
       const session = (e as { sessionId?: string }).sessionId ?? (await $.session.cwd().catch(() => 'default')) ?? 'default'
       if (helmIsOn()) {
+        await liveSync($)
         const d = await deckData($)
         const text = await fallbackText($, d)
         if (text) parts.push(text)
+        const peers = await liveContext($)
+        if (peers) parts.push(peers)
         const hint = autoSkillText(suggestSkills(d, Date.now()), session)
         if (hint) parts.push(hint)
       }
@@ -138,9 +143,15 @@ export const register: Register = (on, options) => {
         return mine as never
       }
     }
+    if (helmIsOn()) {
+      const a = e as unknown as Record<string, unknown>
+      const denied = await liveGuard($, e.tool, (a.input ?? a) as Record<string, unknown>)
+      if (denied) return { deny: denied } as never
+    }
     deckToolStart(e)
     const res = await next(e)
     await deckTool($, e, res)
+    if (e.tool === 'Bash' && helmIsOn()) await liveAfterBash($)
     if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'NotebookEdit') scheduleRefresh($)
     return res
   }).catch(($, e, next) => next(e))

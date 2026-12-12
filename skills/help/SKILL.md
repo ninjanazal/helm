@@ -33,6 +33,15 @@ helm's system prompt carries three rules: run the task's check before saying don
 ## The task
 The current task lives in `.claude/helm/task.md` (committed, so teammates see it). Each approved `/helm:prompt` replaces it, and its goal anchors the deck.
 
+## Coordinating sessions
+Several sessions in one folder coordinate instead of colliding. Nothing to set up: each session registers itself in `<git-common-dir>/helm/live.json` (title, state, files touched, signals).
+
+- **Who waits is inferred:** the session that touched a file first owns it while it is working. If another session tries to Edit/Write that file, the call is denied with "<peer> is editing <path>. Call mcp__helm__sync wait, then retry." Reads, Bash and other files are never blocked.
+- **`mcp__helm__sync`:** `peers` lists live sessions, `signal <name>` says work is ready (e.g. `lib-ready`), `wait [name]` blocks up to 60 s and returns `go` or `still waiting`. A waiting session is released when the owner goes idle, raises the signal it named, stops refreshing for 60 s (crashed), or after 3 minutes of being blocked. If two sessions wait on each other, the lowest session id goes first.
+- **Deck:** `⇄ <title> working` for each other session, and `⏸ waiting on <title>` while this one waits.
+- **Bash:** helm cannot block a Bash call, but after each one it records the files git shows as newly changed, so other sessions are denied on them from then on.
+- **Limits:** a session counts as working for its whole turn, including while it waits for you, so the 3-minute cap bounds that. Without git, sessions share a file under `/tmp`. Turning helm off turns coordination off.
+
 ## Tables (CSV)
 Put CSVs in `.claude/helm/knowledge/tables/*.csv` (top level): first row is the header, the file name is the table name. Names and columns are shown in context, never rows.
 `mcp__helm__table` is read-only: `list`, `schema` (columns and 3 rows), and `query` with `where` (exact) and `contains` (text), case-insensitive, ANDed. `limit` is 20 by default, 50 at most; files over 1 MB are skipped.

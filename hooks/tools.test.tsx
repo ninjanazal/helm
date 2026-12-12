@@ -98,3 +98,11 @@ test('tools: one mode tool replaces the per-mode tools', async () => {
   expect(names).toContain('mode')
   for (const n of ['lean', 'calm', 'workload', 'advisor', 'testing']) expect(names).not.toContain(n)
 })
+
+test('sync: the tool is registered with peers, signal and wait, and a bad action is an error', async () => {
+  const calls: { name: string; inputSchema: { properties: { action: { enum: string[] } } } }[] = []
+  await registerHelmTools({ tool: { register: async (t: never) => { calls.push(t) } } } as never)
+  expect(calls.find(c => c.name === 'sync')?.inputSchema.properties.action.enum).toEqual(['peers', 'signal', 'wait'])
+  const r = await handleHelmTool({ session: { cwd: async () => '/p' }, process: { run: async () => ({ exitCode: 0, stdout: '/p/.git' }) }, fs: { read: async () => { throw new Error('x') }, write: async () => undefined }, clock: { now: async () => 1 } } as never, 'mcp__helm__sync', { action: 'bogus' })
+  expect(r).toEqual({ deny: 'Error: action is one of peers, signal, wait.' })
+})
