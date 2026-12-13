@@ -100,6 +100,7 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
 | `/helm:fresh-start [focus]` | Write a handoff file for a new session (context size, drift) and print the one line to type in the new session |
 | `/helm:mr [base]` | Print the merge request for this branch as markdown: a title, then Summary, Added, Changed and Removed; it never pushes or opens it |
+| `/helm:karpathy-guidelines` | Coding guidelines to avoid common LLM mistakes: think before coding, keep it simple, make surgical changes, and set checkable goals |
 
 ## 📊 Bench
 
