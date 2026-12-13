@@ -125,21 +125,69 @@ const PET_W = 8
 /** The pet follows the session: it works with a spinner while a turn runs, sleeps (z, zZ, zZz) when idle, is startled as the context fills (from 70%) and out at 90%. `frame` advances it. */
 export function petFace(running: boolean, ctx: number | undefined, frame: number): Seg {
   const pad = (t: string) => t.padEnd(PET_W)
-  if (ctx !== undefined && ctx >= 90) return { t: pad('(×_×)'), c: 'error', b: true }
-  if (ctx !== undefined && ctx >= 70) return { t: pad(frame % 2 ? '(°O°)!' : '(°o°)'), c: 'warning', b: true }
-  if (running) return { t: pad(`${frame % 4 === 2 ? '(•o•)' : '(•ᴗ•)'}${SPINNER[frame % SPINNER.length]}`), c: 'claude', b: true }
-  return { t: pad(`(-ᴗ-)${['z', 'zZ', 'zZz', 'zZ'][frame % 4]}`), c: 'suggestion' }
+  if (ctx !== undefined && ctx >= 90) return { t: pad('ʕ×ᴥ×ʔ'), c: 'error', b: true }
+  if (ctx !== undefined && ctx >= 70) return { t: pad(frame % 2 ? 'ʕ°ᴥ°ʔ!' : 'ʕ°ᴥ°ʔ'), c: 'warning', b: true }
+  if (running) return { t: pad(`${frame % 4 === 2 ? 'ʕ^ᴥ^ʔ' : 'ʕ•ᴥ•ʔ'}${SPINNER[frame % SPINNER.length]}`), c: 'claude', b: true }
+  return { t: pad(`ʕ-ᴥ-ʔ${['z', 'zZ', 'zZz', 'zZ'][frame % 4]}`), c: 'suggestion' }
 }
 
 /**
  * The one-row band under the prompt: icon + figure for model and effort, lines added and removed, context, 5h and
- * week usage, total tokens, and what else is at work (other sessions in this folder, running sub agents, herdr when detected), the pet at
+ * week usage, total tokens, and what else is at work (running sub agents, herdr when detected, with 👥 when other sessions share the folder), the pet at
  * the far right. Categories sit apart (model | lines | usage | tokens | at work), their figures close. Labels are dim,
  * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. A thin rule fills the
- * space before the pet. When `w` is short the tokens go first, then herdr, the week, agents, sessions and the model; the pet
- * stays; the rest is clipped.
+ * space before the pet. When `w` is short the figures scroll left as a loop (one cell per `scroll` step, after a short
+ * hold at the start); the pet stays where it is and is driven by `frame` alone.
  */
-export function readout(d: DeckData, w: number, frame = 0): Line {
+export function readout(d: DeckData, w: number, frame = 0, scroll = 0): Line {
+  const { text, pet, room } = bandParts(d, w, frame)
+  if (room < 1) return clip([pet], w)
+  if (len(text) <= room) {
+    const fill = room - len(text)
+    return [...text, { t: ' ' }, ...(fill >= 2 ? [...rule(fill, undefined), { t: ' ' }] : []), pet]
+  }
+  const cycle = len(text) + SCROLL_GAP
+  const at = Math.max(0, scroll - SCROLL_HOLD) % cycle
+  const loop: Line = [...text, { t: ' '.repeat(SCROLL_GAP) }]
+  const win = [...cells(loop, at, Math.min(at + room, cycle)), ...(at + room > cycle ? cells(loop, 0, at + room - cycle) : [])]
+  return [...win, { t: ' ' }, pet]
+}
+
+const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
+const familyRank = (m: string | undefined): number => {
+  const f = m?.match(/haiku|sonnet|opus|fable/i)?.[0].toLowerCase()
+  return f ? FAMILIES.indexOf(f) : -1
+}
+
+/** True when the advisor's model family ranks below the session model's (haiku < sonnet < opus < fable); unknown never warns. */
+export function advisorWeaker(model: string | undefined, advisor: string | undefined): boolean {
+  const m = familyRank(model), a = familyRank(advisor)
+  return m >= 0 && a >= 0 && a < m
+}
+
+/** True when the figures don't fit in `w` cells, so the band scrolls. */
+export function overflows(d: DeckData, w: number): boolean {
+  const { text, room } = bandParts(d, w, 0)
+  return room >= 1 && len(text) > room
+}
+
+const SCROLL_GAP = 5
+const SCROLL_HOLD = 4
+
+/** The cells `from`..`to` of a line, segments split and styles kept. */
+function cells(l: Line, from: number, to: number): Line {
+  const out: Line = []
+  let pos = 0
+  for (const s of l) {
+    const ch = [...s.t]
+    const lo = Math.max(from, pos), hi = Math.min(to, pos + ch.length)
+    if (hi > lo) out.push({ ...s, t: ch.slice(lo - pos, hi - pos).join('') })
+    pos += ch.length
+  }
+  return out
+}
+
+function bandParts(d: DeckData, w: number, frame: number): { text: Line; pet: Seg; room: number } {
   const ico = (t: string, c?: string): Seg => ({ t: t + ' ', c: c ?? 'subtle' })
   const pct = (icon: string, label: string, p: number): Line => {
     const v = Math.round(p)
@@ -153,33 +201,23 @@ export function readout(d: DeckData, w: number, frame = 0): Line {
   if (d.model) model.push({ t: d.model, c: 'claude', b: true })
   if (d.effort) model.push({ t: (model.length ? ' · ' : '') + d.effort, c: 'suggestion' })
   const peers = d.peers ?? []
-  const busy = peers.some(p => p.state === 'working')
   const agents = (d.agents ?? []).filter(a => a.endedAt === undefined).length
   // `group`: items of one category sit two cells apart, categories five
   const items: { key: string; group: number; line: Line | undefined }[] = [
     { key: 'model', group: 0, line: model.length ? [ico('✦', 'claude'), ...model] : undefined },
+    { key: 'advisor', group: 0, line: d.advisorModel ? [ico('⌕', 'claude'), { t: d.advisorModel, c: 'claude' }, ...(advisorWeaker(d.model, d.advisorModel) ? [{ t: ' ⚠', c: 'warning', b: true }] : [])] : undefined },
     { key: 'lines', group: 1, line: d.changes && (d.changes.added || d.changes.removed) ? [ico('✎'), { t: `+${d.changes.added}`, c: 'success' }, { t: ' ' }, { t: `−${d.changes.removed}`, c: 'error' }] : undefined },
     { key: 'ctx', group: 2, line: ctx !== undefined ? pct('◐', 'ctx', ctx) : undefined },
     { key: '5h', group: 2, line: five !== undefined ? pct('◷', '5h', five) : undefined },
     { key: 'wk', group: 2, line: week !== undefined ? pct('▦', 'wk', week) : undefined },
     { key: 'tok', group: 3, line: total > 0 ? [ico('Σ'), { t: fmtTok(total), c: 'subtle' }, { t: ' tok', d: true }] : undefined },
     { key: 'agents', group: 4, line: agents > 0 ? [ico('⌬', 'claude'), { t: `${agents} agent${agents > 1 ? 's' : ''}`, c: 'claude', b: true }] : undefined },
-    { key: 'peers', group: 4, line: peers.length ? [ico('⇄', busy ? 'claude' : 'subtle'), { t: `${peers.length + 1} sessions`, c: busy ? 'claude' : undefined, b: busy, d: !busy }] : undefined },
-    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }] : undefined },
+    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }, ...(peers.length ? [{ t: ' 👥' }] : [])] : undefined },
   ]
   const shown = items.filter(i => i.line)
   const join = (xs: typeof shown): Line => xs.flatMap((x, i) => (i ? [{ t: x.group === xs[i - 1]!.group ? '  ' : '     ' }, ...x.line!] : x.line!))
   const pet = petFace(d.running, ctx, frame)
-  const room0 = w - [...pet.t].length - 2
-  for (const key of ['tok', 'herdr', 'wk', 'agents', 'peers', 'model']) {
-    if (len(join(shown)) <= room0) break
-    const i = shown.findIndex(x => x.key === key)
-    if (i >= 0) shown.splice(i, 1)
-  }
-  if (room0 < 1) return clip([pet], w)
-  const left = clip(join(shown), room0)
-  const fill = room0 - len(left)
-  return [...left, { t: ' ' }, ...(fill >= 2 ? [...rule(fill, undefined), { t: ' ' }] : []), pet]
+  return { text: join(shown), pet, room: w - [...pet.t].length - 2 }
 }
 
 export function fmtDur(ms: number): string {

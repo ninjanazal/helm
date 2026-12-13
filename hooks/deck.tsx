@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Migrated } from './migrate'
-import { COMMIT_RE, anchorTask, autoTitle, titleOf, migrateNotes, DRIFT_AT, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, agentDone, applyStep, applyTodo, driftOf, isDeckOn, readout, terms, tokenSplit, localTopic, verdict } from './deck-core'
+import { COMMIT_RE, anchorTask, autoTitle, titleOf, migrateNotes, DRIFT_AT, TEST_RE, addCtx, addFive, addSkill, skillCommand, keepLimits, agentDone, applyStep, applyTodo, driftOf, isDeckOn, overflows, readout, terms, tokenSplit, localTopic, verdict } from './deck-core'
 import type { DeckData, FeedItem, StepUsage } from './deck-core'
 import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
@@ -25,9 +25,12 @@ import { liveBeat, livePeers, liveRefresh, liveState } from './live'
 
 const blank = (): DeckState => ({ turns: 0, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [] })
 const frame = atom({ plugin: 'helm', key: 'deckFrame' } as const, 0)
+const scroll = atom({ plugin: 'helm', key: 'deckScroll' } as const, 0)
 const state_ = atom({ plugin: 'helm', key: 'deck' } as const, blank(), { shape: 'deck-1' })
 
 let running = false
+/** Set by the last band drawn: its figures overflow, so the carousel ticks. */
+let scrolling = false
 /** Repo set up by /setup-matt-pocock-skills; refreshed at session start and on each prompt. */
 let tracker = false
 let herdr = false
@@ -176,7 +179,7 @@ export const registerDeck: Register = on => {
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     if (!deckIsOn || e.props.maxRows < 1) return next(e)
     try {
-      const band = await bandRow($, e, e.props.columns - 3)
+      const band = await bandRow($, e, e.props.columns - 3, e.props.maxRows >= 2)
       if (!band) return next(e)
       if (e.props.text === null || e.props.isManaged) return band
       const { Box } = $.ui.resolve(e)
@@ -190,13 +193,15 @@ export const registerDeck: Register = on => {
   })
 }
 
-/** The band as one row of `w` cells, or undefined when there is nothing to show. */
-async function bandRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], w: number) {
+/** The band as one row of `w` cells (with a blank row above it when `gap`), or undefined when there is nothing to show. */
+async function bandRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], w: number, gap = false) {
   const { Box, Text } = $.ui.resolve(e)
-  const line = readout(view(await read($, state_)), Math.max(10, w), await read($, frame))
+  const d = view(await read($, state_)), width = Math.max(10, w)
+  scrolling = overflows(d, width)
+  const line = readout(d, width, await read($, frame), scrolling ? await read($, scroll) : 0)
   if (!line.length) return undefined
   return (
-    <Box paddingX={1}>
+    <Box paddingX={1} marginTop={gap ? 1 : 0}>
       <Text wrap="truncate-end">
         {line.map((x, j) => <Text key={`b${j}`} color={x.c} weight={x.b ? 'bold' : undefined} dimColor={x.d}>{x.t}</Text>)}
       </Text>
@@ -218,6 +223,8 @@ export async function deckStart($: EngineInterface) {
   // The pet: a frame every 250 ms while a turn runs, one every 1.5 s when idle (each redraws the band).
   let tick = 0
   $.clock.every(250, () => void (gen === tickGen && deckIsOn && (running || ++tick % 6 === 0) && quiet(() => update($, frame, f => f + 1))))
+  // The carousel: one cell per 250 ms, only while the last band drawn overflowed.
+  $.clock.every(250, () => void (gen === tickGen && deckIsOn && scrolling && quiet(() => update($, scroll, n => n + 1))))
   $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => poll($))))
   $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => liveSync($))))
   if (deckIsOn) void poll($)

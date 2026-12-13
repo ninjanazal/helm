@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, addSkill, skillCommand, suggestSkills, keepLimits, petFace, fmtDur, addCtx, addFive, agentDone, agentStep, applyStep, applyTodo, bar, isDeckOn, drift, driftOf, localTopic, len, paceToLimit, readout, terms, topicShift, verdict, migrateNotes } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, addSkill, skillCommand, suggestSkills, keepLimits, petFace, fmtDur, addCtx, addFive, agentDone, agentStep, applyStep, applyTodo, bar, isDeckOn, drift, driftOf, localTopic, len, paceToLimit, overflows, advisorWeaker, readout, terms, topicShift, verdict, migrateNotes } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
 import { applyJudge, applyTitle } from './deck'
 import type { DeckState } from '../types'
@@ -417,12 +417,8 @@ test('readout: herdr shows only when detected, and goes right after the tokens w
   expect(row(full())).not.toContain('herdr')
   const d = { ...full(), herdr: true }
   expect(row(d, 120)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok${G}⬢ herdr`)
-  const narrow = row(d, 90)
-  expect(narrow).not.toContain('tok')
-  expect(narrow).toContain('herdr')
-  const tighter = row(d, 84)
-  expect(tighter).not.toContain('herdr')
-  expect(tighter).toContain('wk 12%')
+  expect(overflows(d, 120)).toBe(false)
+  expect(overflows(d, 90)).toBe(true)
 })
 
 test('readout: figures that are missing are left out, and no changes means no lines', () => {
@@ -433,14 +429,33 @@ test('readout: figures that are missing are left out, and no changes means no li
   expect(row(data({ limits: [{ kind: 'five_hour', percentUsed: 42 }] }))).not.toContain('wk')
 })
 
-test('readout: the pet is the last cell; tokens go first when narrow, then the week, then the model; the rest is clipped', () => {
-  const w = (n: number) => row(full(), n)
-  expect(petOf(full()).t.trim()).toBe('(-ᴗ-)z')
-  expect(w(85)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%`)
-  expect(w(70)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}`)
-  expect(w(45)).toBe(`✎ +40 −7${G}${USE}`)
-  expect(len(readout(full(), 12))).toBeLessThanOrEqual(12)
-  expect(petOf(full(), 12).t.trim()).toBe('(-ᴗ-)z')
+test('readout: when narrow the figures scroll as a loop, after a hold; the pet is the last cell and stays', () => {
+  const text = `✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok`
+  const at = (scroll: number, w = 45) => row(full(), w).length && readout(full(), w, 0, scroll)
+  const str = (l: ReturnType<typeof readout>) => l.slice(0, -1).map(x => x.t).join('')
+  const loop = text + ' '.repeat(5)
+  expect(petOf(full()).t.trim()).toBe('ʕ-ᴥ-ʔz')
+  expect(overflows(full(), 100)).toBe(false)
+  expect(overflows(full(), 45)).toBe(true)
+  // scroll 0..hold shows the start, then moves one cell per step
+  expect(str(at(0)!)).toBe((text.slice(0, 35)) + ' ')
+  expect(str(at(4)!)).toBe(str(at(0)!))
+  expect(str(at(5)!)).toBe(text.slice(1, 36) + ' ')
+  // wraps around: the window past the end continues from the start
+  const n = text.length + 5
+  expect(str(at(4 + n - 10)!)).toBe((loop + loop).slice(n - 10, n - 10 + 35) + ' ')
+  expect(str(at(4 + n)!)).toBe(str(at(0)!))
+  // every figure shows in some window; the width never exceeds w; the pet does not move with the scroll
+  const seen = new Set<string>()
+  for (let i = 0; i < n + 4; i++) {
+    const l = readout(full(), 45, 0, i)
+    expect(len(l)).toBeLessThanOrEqual(45)
+    expect(l.at(-1)).toEqual(petOf(full(), 45))
+    for (const f of ['opus-5-5', '+40', 'ctx 59%', '5h 31%', 'wk 12%', 'tok']) if (str(l).includes(f)) seen.add(f)
+  }
+  expect(seen.size).toBe(6)
+  expect(len(readout(full(), 12, 0, 7))).toBeLessThanOrEqual(12)
+  expect(petOf(full(), 12).t.trim()).toBe('ʕ-ᴥ-ʔz')
 })
 
 test('readout: a % is green below 70, warning from 70, error from 90, and the pet follows', () => {
@@ -450,27 +465,28 @@ test('readout: a % is green below 70, warning from 70, error from 90, and the pe
   expect(pctOf(70).c).toBe('warning')
   expect(pctOf(89).c).toBe('warning')
   expect(pctOf(90).c).toBe('error')
-  expect(petOf(seg(10, true).d, 40).t.trim()).toBe('(•ᴗ•)⠋')
-  expect(petOf(seg(10).d, 40).t.trim()).toBe('(-ᴗ-)z')
-  expect(petOf(seg(75).d, 40).t.trim()).toBe('(°o°)')
-  expect(petOf(seg(95, true).d, 40).t.trim()).toBe('(×_×)')
+  expect(petOf(seg(10, true).d, 40).t.trim()).toBe('ʕ•ᴥ•ʔ⠋')
+  expect(petOf(seg(10).d, 40).t.trim()).toBe('ʕ-ᴥ-ʔz')
+  expect(petOf(seg(75).d, 40).t.trim()).toBe('ʕ°ᴥ°ʔ')
+  expect(petOf(seg(95, true).d, 40).t.trim()).toBe('ʕ×ᴥ×ʔ')
 })
 
 test('pet: it animates with the frame, running and idle, keeps one width, and sleeps in z, zZ, zZz', () => {
   const faces = (running: boolean) => [0, 1, 2, 3, 4].map(f => petFace(running, 10, f).t)
   expect(new Set(faces(true)).size).toBeGreaterThan(3)
-  expect(faces(false).map(t => t.trim())).toEqual(['(-ᴗ-)z', '(-ᴗ-)zZ', '(-ᴗ-)zZz', '(-ᴗ-)zZ', '(-ᴗ-)z'])
+  expect(faces(false).map(t => t.trim())).toEqual(['ʕ-ᴥ-ʔz', 'ʕ-ᴥ-ʔzZ', 'ʕ-ᴥ-ʔzZz', 'ʕ-ᴥ-ʔzZ', 'ʕ-ᴥ-ʔz'])
   for (const t of [...faces(true), ...faces(false), petFace(false, 75, 1).t, petFace(false, 95, 0).t]) expect([...t].length).toBe(8)
 })
 
-test('readout: other sessions and running sub agents each get an icon, in their own category', () => {
+test('readout: running sub agents get an icon; other sessions show only as 👥 after the herdr label, no count', () => {
   const d = (x: Partial<DeckData>) => row(data({ running: false, model: undefined, effort: undefined, changes: undefined, ctx: undefined, limits: [], tokens: NIL, ...x }))
-  expect(d({ peers: [{ title: 'a', state: 'idle' }] })).toBe('⇄ 2 sessions')
   const ag = (id: string, endedAt?: number) => ({ id, task: 't', tokens: 1, steps: 1, startedAt: 0, endedAt })
+  const peers = [{ title: 'a', state: 'idle' }]
   expect(d({ agents: [ag('a'), ag('b', 5)] })).toBe('⌬ 1 agent')
-  expect(d({ agents: [ag('a')], peers: [{ title: 'a', state: 'idle' }] })).toBe('⌬ 1 agent  ⇄ 2 sessions')
-  const busy = readout(data({ peers: [{ title: 'a', state: 'working' }], limits: [] }), 200).find(x => x.t === '2 sessions')!
-  expect(busy.c).toBe('claude')
+  expect(d({ peers })).toBe('')
+  expect(d({ herdr: true })).toBe('⬢ herdr')
+  expect(d({ herdr: true, peers })).toBe('⬢ herdr 👥')
+  expect(d({ agents: [ag('a')], herdr: true, peers })).toBe('⌬ 1 agent  ⬢ herdr 👥')
 })
 
 test('readout: a thin rule fills the space before the pet, and nothing when there is no room', () => {
@@ -500,7 +516,13 @@ test('band: one row under the prompt with the figures; the engine\'s own row whe
   expect(row?.text).toContain('5h 31%')
   expect(row?.text).toContain('wk 12%')
   expect(row?.text).not.toContain('$')
+  expect((await ui.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBe(1)
   await ui.unmount()
+
+  const tight = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, maxRows: 1 }, surface: 'terminal' })
+  expect((await tight.find({ type: 'Text', text: /ctx/ }))?.text).toContain('ctx 75%')
+  expect((await tight.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBe(0)
+  await tight.unmount()
 
   const none = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, maxRows: 0 }, surface: 'terminal' })
   expect((await none.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
@@ -554,4 +576,20 @@ test('title wiring: haiku is asked for a summary only when no explicit title is 
   await $.tool.call({ tool: 'mcp__helm__deck', action: 'task', text: 'Fix the grid snapping bug' } as never)
   await flush()
   expect(asked.length).toBe(1)
+})
+
+test('advisorWeaker: compares model families (haiku < sonnet < opus < fable); unknown never warns', () => {
+  expect(advisorWeaker('opus-5-5', 'sonnet')).toBe(true)
+  expect(advisorWeaker('sonnet-5-5', 'opus')).toBe(false)
+  expect(advisorWeaker('opus-5-5', 'claude-haiku-5-5')).toBe(true)
+  expect(advisorWeaker('opus-5-5', 'claude-opus-5-5')).toBe(false)
+  expect(advisorWeaker('opus-5-5', 'gpt-x')).toBe(false)
+  expect(advisorWeaker(undefined, 'sonnet')).toBe(false)
+})
+
+test('readout: the advisor shows after the model, with a warning only when weaker', () => {
+  expect(row(data({ running: false, advisorModel: 'opus' }), 200)).toContain('✦ opus-5-5 · medium  ⌕ opus')
+  expect(row(data({ running: false, advisorModel: 'opus' }), 200)).not.toContain('⚠')
+  expect(row(data({ running: false, advisorModel: 'sonnet' }), 200)).toContain('⌕ sonnet ⚠')
+  expect(row(data({ running: false }), 200)).not.toContain('⌕')
 })
