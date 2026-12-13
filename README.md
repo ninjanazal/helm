@@ -98,6 +98,8 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 | --- | --- |
 | `/helm:brief <request>` | The one to work with: give it a task, it builds a complete prompt, and once you approve, "go" runs it |
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
+| `/helm:fresh-start [focus]` | Write a handoff file for a new session (context size, drift) and print the one line to type in the new session |
+| `/helm:mr [base]` | Print the merge request for this branch as markdown: a title, then Summary, Added, Changed and Removed; it never pushes or opens it |
 
 ## 📊 Bench
 
