@@ -40,6 +40,10 @@ export type LiveEntry = {
   signals: Record<string, number>
   /** peer id -> time this session was cleared to go ahead of that peer (valid while the peer's `since` is not newer). */
   grants: Record<string, number>
+  /** Signal names this session waits for; kept while it is idle so a signal can wake it, cleared when its wait goes. */
+  awaits: string[]
+  /** Herdr pane that hosts this session (HERDR_PANE_ID), to wake it with `herdr agent prompt`. */
+  pane?: string
   blockedSince?: number
   touched: Touch[]
 }
@@ -67,7 +71,8 @@ function toEntry(v: unknown): LiveEntry | undefined {
   const state: State = e.state === 'working' || e.state === 'waiting' ? e.state : 'idle'
   return {
     root: e.root, at: e.at, title: typeof e.title === 'string' ? e.title : '', state, since: num(e.since, e.at),
-    waitingOn: strs(e.waitingOn), wants: strs(e.wants), signals: stamps(e.signals), grants: stamps(e.grants),
+    waitingOn: strs(e.waitingOn), awaits: strs(e.awaits), wants: strs(e.wants), signals: stamps(e.signals), grants: stamps(e.grants),
+    ...(typeof e.pane === 'string' && e.pane ? { pane: e.pane } : {}),
     ...(typeof e.blockedSince === 'number' ? { blockedSince: e.blockedSince } : {}), touched,
   }
 }
@@ -90,7 +95,7 @@ const keep = (e: LiveEntry, now: number) => now - e.at <= LIVE_TTL_MS
 const label = (id: string, e: LiveEntry) => e.title || `session ${id}`
 
 export function blank(root: string): LiveEntry {
-  return { root, at: 0, title: '', state: 'idle', since: 0, waitingOn: [], wants: [], signals: {}, grants: {}, touched: [] }
+  return { root, at: 0, title: '', state: 'idle', since: 0, waitingOn: [], awaits: [], wants: [], signals: {}, grants: {}, touched: [] }
 }
 
 export function setState(e: LiveEntry, state: State, now: number): LiveEntry {
@@ -203,7 +208,7 @@ export function peersText(live: Live, id: string, now: number): string {
 
 // ---- engine glue: module state for this session; every export swallows its errors ----
 
-type Ctx = { id: string; common: string; root: string; io: Io }
+type Ctx = { id: string; common: string; root: string; io: Io; pane: string }
 
 const id = Math.random().toString(36).slice(2, 10)
 let ctxP: Promise<Ctx | undefined> | undefined
@@ -229,7 +234,8 @@ function ctx($: EngineInterface): Promise<Ctx | undefined> {
     const common = r.exitCode === 0 && String(r.stdout ?? '').trim() ? String(r.stdout).trim() : `/tmp/helm-live-${hash(root)}`
     await $.process.run(['mkdir', '-p', `${common}/helm`], { timeoutMs: 3000 } as never)
     dirty = await dirtyNow($)
-    return { id, common, root, io: engineIo($) }
+    const pane = String((await $.process.run(['printenv', 'HERDR_PANE_ID'], { timeoutMs: 3000 }).catch(() => undefined))?.stdout ?? '').trim()
+    return { id, common, root, io: engineIo($), pane }
   })().catch(() => undefined)
   return ctxP
 }
@@ -238,7 +244,7 @@ const readFile = async (c: Ctx) => parseLive(await c.io.read(`${c.common}/${LIVE
 const withMe = (live: Live, c: Ctx): Live => (mine ? { ...live, [c.id]: mine } : live)
 
 async function flush(c: Ctx, now: number): Promise<void> {
-  mine ??= blank(c.root)
+  mine = { ...(mine ?? blank(c.root)), ...(c.pane ? { pane: c.pane } : {}) }
   seen = upsert(await readFile(c), c.id, mine, now)
   await c.io.write(`${c.common}/${LIVE_FILE}`, JSON.stringify(seen))
 }
@@ -382,6 +388,22 @@ export async function liveRefresh($: EngineInterface): Promise<void> {
   } catch { /* best-effort */ }
 }
 
+/** Prompts the herdr pane of every live, idle peer that waits on signal `name`; returns how many it prompted. A signal alone does not wake an idle session. */
+async function wakeWaiters($: EngineInterface, c: Ctx, name: string): Promise<number> {
+  const now = await $.clock.now()
+  const live = withMe(await readFile(c), c)
+  const text = `Helm: signal "${name}" was raised by ${label(c.id, live[c.id] ?? blank(c.root))}. Call mcp__helm__sync wait ${name}, then continue your work.`
+  let n = 0
+  for (const [, p] of others(live, c.id, now)) {
+    if (p.state !== 'idle' || !p.pane || !p.awaits.includes(name)) continue
+    try {
+      const r = await $.process.run(['herdr', 'agent', 'prompt', p.pane, text], { timeoutMs: 5000 })
+      if (r.exitCode === 0) n++
+    } catch { /* waking is a courtesy */ }
+  }
+  return n
+}
+
 export type SyncDeps = { sleep?: (ms: number) => Promise<void>; intervalMs?: number; maxMs?: number }
 
 /** mcp__helm__sync: peers | signal <name> | wait [<name>]. wait polls up to maxMs (60 s) per call. */
@@ -403,18 +425,20 @@ export async function syncTool($: EngineInterface, args: Record<string, unknown>
     if (action === 'signal') {
       if (!name) return { text: 'Error: signal needs a name.', error: true }
       await liveUpdate($, (e, now) => ({ ...e, signals: { ...e.signals, [name]: now } }))
-      return { text: `Signal raised: ${name}` }
+      const woke = await wakeWaiters($, c, name)
+      return { text: `Signal raised: ${name}${woke ? `; woke ${woke} idle session${woke > 1 ? 's' : ''} waiting on it` : ''}` }
     }
     if (action !== 'wait') return { text: 'Error: action is one of peers, signal, wait.', error: true }
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)))
     const interval = deps.intervalMs ?? 2000
     const max = deps.maxMs ?? 60000
+    if (name && !mine?.awaits.includes(name)) await liveUpdate($, e => ({ ...e, awaits: [...e.awaits, name] }))
     for (let i = 1; ; i++) {
       const now = await $.clock.now()
       const live = withMe(await readFile(c), c)
       const r = waitCheck(live, c.id, name, now)
       if (r.go) {
-        mine = { ...setState(mine ?? blank(c.root), 'working', now), grants: { ...(mine?.grants ?? {}), ...r.grants }, wants: [], blockedSince: undefined }
+        mine = { ...setState(mine ?? blank(c.root), 'working', now), awaits: [], grants: { ...(mine?.grants ?? {}), ...r.grants }, wants: [], blockedSince: undefined }
         await flush(c, now)
         return { text: 'go' }
       }

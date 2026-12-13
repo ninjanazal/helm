@@ -182,6 +182,38 @@ test('sync: signal is stored for peers to see; peers lists them; bad action or m
   expect((await syncTool($, { action: 'peers' })).text).toBe('No other live sessions.')
 })
 
+test('sync signal: prompts the herdr pane of idle peers that await the name, and no other peer', async () => {
+  fresh()
+  const files: Record<string, string> = {}
+  const { $ } = engine(files)
+  const runs: string[][] = []
+  const run = ($ as unknown as { process: { run: (a: string[]) => Promise<{ exitCode: number; stdout: string }> } }).process.run
+  ;($ as unknown as { process: { run: unknown } }).process.run = async (argv: string[]) => { if (argv[0] === 'herdr') runs.push(argv); return run(argv) }
+  seed(files, {
+    idleWaiter: ent({ state: 'idle', pane: 'w1:p2', awaits: ['lib-ready'] }),
+    workingWaiter: ent({ state: 'working', pane: 'w1:p3', awaits: ['lib-ready'] }),
+    otherName: ent({ state: 'idle', pane: 'w1:p4', awaits: ['other'] }),
+    noPane: ent({ state: 'idle', awaits: ['lib-ready'] }),
+    dead: ent({ state: 'idle', pane: 'w1:p5', awaits: ['lib-ready'], at: NOW - DEAD_MS - 1 }),
+  })
+  const r = await syncTool($, { action: 'signal', name: 'lib-ready' })
+  expect(runs.map(a => a.slice(0, 4))).toEqual([['herdr', 'agent', 'prompt', 'w1:p2']])
+  expect(runs[0]![4]).toContain('mcp__helm__sync wait lib-ready')
+  expect(r.text).toBe('Signal raised: lib-ready; woke 1 idle session waiting on it')
+})
+
+test('sync wait: a named wait is recorded in awaits while idle and cleared on go', async () => {
+  fresh()
+  const files: Record<string, string> = {}
+  const { $ } = engine(files)
+  seed(files, { zzz: ent({ touched: [T('a.ts', 1)] }) })
+  await syncTool($, { action: 'wait', name: 'lib-ready' }, { intervalMs: 10, maxMs: 10, sleep: async () => {} })
+  expect(Object.values(parseLive(files[FILE])).find(e => e.awaits.length)?.awaits).toEqual(['lib-ready'])
+  const go = await syncTool($, { action: 'wait', name: 'lib-ready' }, { intervalMs: 10, maxMs: 20, sleep: async () => { seed(files, { zzz: ent({ signals: { 'lib-ready': NOW }, touched: [T('a.ts', 1)] }) }) } })
+  expect(go.text).toBe('go')
+  expect(Object.values(parseLive(files[FILE])).every(e => e.awaits.length === 0)).toBe(true)
+})
+
 test('liveContext: sent when peers appear or change, not repeated, empty without peers', async () => {
   fresh()
   const files: Record<string, string> = {}
