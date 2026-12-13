@@ -139,7 +139,7 @@ export function petFace(running: boolean, ctx: number | undefined, frame: number
 
 /**
  * The one-row band under the prompt: icon + figure for model and effort, lines added and removed, context, 5h and
- * week usage (with the time to each reset when `now` is given), tokens in and out, and what else is at work (running sub agents, herdr when detected, with 👥 when other sessions share the folder), the pet at
+ * week usage (with the time to each reset when `now` is given), tokens in and out, and what else is at work (running sub agents, herdr when detected), the pet at
  * the far right. Categories sit apart (model | lines | usage | tokens | at work), their figures close. Labels are dim,
  * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. Blank space (no rule) fills
  * the gap so the pet sits at the right edge. When `w` is short the figures scroll left as a loop (one cell per `scroll` step, after a short
@@ -205,7 +205,6 @@ function bandParts(d: DeckData, w: number, frame: number, now?: number): { text:
   const model: Line = []
   if (d.model) model.push({ t: d.model, c: 'claude', b: true })
   if (d.effort) model.push({ t: (model.length ? ' · ' : '') + d.effort, c: 'suggestion' })
-  const peers = d.peers ?? []
   const agents = (d.agents ?? []).filter(a => a.endedAt === undefined).length
   // `group`: items of one category sit two cells apart, categories five
   const items: { key: string; group: number; line: Line | undefined }[] = [
@@ -217,7 +216,7 @@ function bandParts(d: DeckData, w: number, frame: number, now?: number): { text:
     { key: 'wk', group: 2, line: week !== undefined ? pct('▦', 'wk', week, resetLeft(d, /seven|week|7d/i, now)) : undefined },
     { key: 'tok', group: 3, line: tk.total > 0 ? [{ t: '↓ ', c: 'suggestion' }, { t: fmtTok(tk.in), c: 'subtle' }, { t: ' in', d: true }, { t: '  ' }, { t: '↑ ', c: 'suggestion' }, { t: fmtTok(tk.out), c: 'subtle' }, { t: ' out', d: true }] : undefined },
     { key: 'agents', group: 4, line: agents > 0 ? [ico('⌬', 'claude'), { t: `${agents} agent${agents > 1 ? 's' : ''}`, c: 'claude', b: true }] : undefined },
-    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }, ...(peers.length ? [{ t: ' 👥' }] : [])] : undefined },
+    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }] : undefined },
   ]
   const shown = items.filter(i => i.line)
   const join = (xs: typeof shown): Line => xs.flatMap((x, i) => (i ? [{ t: x.group === xs[i - 1]!.group ? '  ' : '     ' }, ...x.line!] : x.line!))

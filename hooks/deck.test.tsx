@@ -492,15 +492,15 @@ test('pet: it animates with the frame, running and idle, keeps one width, and sl
   for (const t of [...faces(true), ...faces(false), petFace(false, 75, 1).t, petFace(false, 95, 0).t]) expect([...t].length).toBe(8)
 })
 
-test('readout: running sub agents get an icon; other sessions show only as 👥 after the herdr label, no count', () => {
+test('readout: running sub agents get an icon; other sessions add nothing after the herdr label', () => {
   const d = (x: Partial<DeckData>) => row(data({ running: false, model: undefined, effort: undefined, changes: undefined, ctx: undefined, limits: [], tokens: NIL, ...x }))
   const ag = (id: string, endedAt?: number) => ({ id, task: 't', tokens: 1, steps: 1, startedAt: 0, endedAt })
   const peers = [{ title: 'a', state: 'idle' }]
   expect(d({ agents: [ag('a'), ag('b', 5)] })).toBe('⌬ 1 agent')
   expect(d({ peers })).toBe('')
   expect(d({ herdr: true })).toBe('⬢ herdr')
-  expect(d({ herdr: true, peers })).toBe('⬢ herdr 👥')
-  expect(d({ agents: [ag('a')], herdr: true, peers })).toBe('⌬ 1 agent  ⬢ herdr 👥')
+  expect(d({ herdr: true, peers })).toBe('⬢ herdr')
+  expect(d({ agents: [ag('a')], herdr: true, peers })).toBe('⌬ 1 agent  ⬢ herdr')
 })
 
 test('readout: blank space, not a rule, keeps the pet at the right edge, and nothing when there is no room', () => {
