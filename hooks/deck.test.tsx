@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { COMMIT_RE, anchorTask, titleOf, bottomStack, addSkill, skillCommand, suggestSkills, keepLimits, knowOp, fmtDur, addCtx, addFive, agentDone, agentStep, agentTag, applyStep, applyTodo, bar, isDeckOn, deck, pipeline, knowStrip, ZERO_MIX, KNOW_ROWS, kindOf, toolPhase, marquee, drift, driftOf, localTopic, driftGauge, layout, len, paceToLimit, terms, topicShift, verdict, migrateNotes } from './deck-core'
+import { COMMIT_RE, anchorTask, titleOf, addSkill, skillCommand, suggestSkills, keepLimits, petFace, fmtDur, addCtx, addFive, agentDone, agentStep, applyStep, applyTodo, bar, isDeckOn, drift, driftOf, localTopic, len, paceToLimit, overflows, advisorWeaker, readout, terms, topicShift, verdict, migrateNotes } from './deck-core'
 import type { DeckData, FiveSample, Line } from './deck-core'
-import { applyJudge } from './deck'
+import { applyJudge, applyTitle } from './deck'
 import type { DeckState } from '../types'
 
 const data = (x: Partial<DeckData> = {}): DeckData => ({
@@ -12,10 +12,6 @@ const data = (x: Partial<DeckData> = {}): DeckData => ({
   cur: { seq: 'ffrre', at: 0, tok0: 1000, doing: 'editing', target: 'hooks/deck-core.ts' }, history: [{ n: 11, seq: 'frr', tok: 31000, ms: 60000, result: 'warn', text: '2 whole-file reads' }, { n: 12, seq: 'ffret', tok: 18000, ms: 42000, result: 'ok', text: 'tests passed' }],
   drift: drift(59, 0.5, 12), feed: [{ at: 0, kind: 'find', text: 'grep exit', tone: 'dim' }], running: true, ...x,
 })
-const agent = (id: string, x: object = {}) => ({ id, task: `audit part ${id}`, type: 'Explore', model: 'haiku-5-5', tokens: 12_300, steps: 4, startedAt: 3.6e6 - 65_000, ...x })
-const five = (done = 0) => Array.from({ length: 5 }, (_, i) => ({ text: `check ${i + 1}`, state: (i < done ? 'done' : 'todo') as 'done' | 'todo' }))
-const HIST = [{ n: 6, seq: 'r', tok: 2000, ms: 8000, result: 'ok' as const, text: 'done', ask: 'what can we add', cost: 0.04 }, { n: 7, seq: 'e', tok: 14000, ms: 52000, result: 'ok' as const, text: 'done', ask: 'fix the colours to match the mock I picked', cost: 0.31 }]
-const text = (secs: ReturnType<typeof deck>) => secs.map(x => [x.title, ...x.body.map(l => l.map(s => s.t).join(''))].join('\n')).join('\n')
 
 test('drift weighs context, topic and turns, and topic shift counts new terms', () => {
   const d = drift(50, 0.5, 30)
@@ -60,187 +56,6 @@ test('pace: only when the limit would hit before the reset', () => {
   expect(paceToLimit(10, 0, 2 * 3.6e6, 3.6e6)).toBe(undefined)
 })
 
-test('deck: every section, fits the width, animates only while running', () => {
-  const now = 3.6e6
-  const on = deck(data(), 46, 7, now)
-  const t = text(on)
-  for (const x of ['Add GDScript', 'SESSION', '59%', '42%', '$4.80', '⟲', '⎇ main', 'opus-5-5', 'medium', '12 turns', '1h 00m', '✎ 1 edited']) expect(t).toContain(x)
-  expect(t).not.toContain('cache')
-  expect(t).not.toContain('■')
-  // no live activity section, and no pace or forecast lines
-  expect(on.some(x => x.id === 'now')).toBe(false)
-  for (const x of ['at this pace', 'full in']) expect(t).not.toContain(x)
-  for (const sec of on) for (const l of sec.body) expect(len(l)).toBeLessThanOrEqual(46)
-  // the usage meters' bars line up whatever their values say
-  const wk0 = deck(data({ limits: [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }, { kind: 'seven_day', percentUsed: 23, resetsAt: 5 * 3600 }] }), 46, 7, now)
-  const ses = wk0.find(x => x.id === 'session')!.body.filter(l => l[0]?.t.trim() === 'context' || l[0]?.t.trim() === 'week')
-  expect(ses.length).toBe(2)
-  expect(new Set(ses.map(l => l.map(x => x.t).join('').indexOf(' ', 9 + 20))).size).toBe(1)
-  // the task section has a tab; a section is live only while work flows in it and a turn runs
-  expect(on[0]!.id).toBe('head')
-  expect(on[0]!.title).toBe('▣ TASK')
-  expect(on.filter(x => x.live).map(x => x.id)).toEqual([])
-  const work = deck(data({ agents: [agent('a')], todos: [{ text: 'x', state: 'working' }] }), 46, 7, now)
-  expect(work.filter(x => x.live).map(x => x.id)).toEqual(['agents', 'todo'])
-  const idle = deck(data({ running: false, agents: [agent('a')], todos: [{ text: 'x', state: 'working' }] }), 46, 7, now)
-  expect(idle.some(x => x.live)).toBe(false)
-  expect(text(idle)).toContain('✔')
-  expect(text(deck(data({ drift: drift(95, 1, 60) }), 46, 0, now))).toContain('start fresh')
-  expect(text(deck(data({ touched: undefined }), 46, 0, now))).not.toContain('edited')
-  // unknown figures are hidden, not shown as zero
-  const fresh = text(deck(data({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, task: undefined, title: undefined, taskAt: undefined }), 46, 0, now))
-  expect(fresh).not.toContain('tokens 0')
-  expect(fresh).toContain('your next prompt becomes the task')
-  // tokens: in = input + cache writes, out = output; no $/h rate
-  expect(t).toContain('$4.80  ·  ↓ 2.0k in  ·  ↑ 2.0k out')
-  expect(t).toMatch(/^ +\$4\.80  ·  ↓ 2\.0k in/m)
-  expect(t).not.toContain('/h')
-  expect(t).not.toContain('rate ')
-  const big = text(deck(data({ tokens: { input: 1000, output: 2000, cacheRead: 1_400_000, cacheWrite: 1000 } }), 46, 0, now))
-  expect(big).not.toContain('1.4M')
-  // a weekly limit gets its own meter and reset countdown
-  const wk = text(deck(data({ limits: [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }, { kind: 'seven_day', percentUsed: 23, resetsAt: 5 * 3600 }] }), 46, 0, now))
-  expect(wk).toContain('23% ↻4h 00m')
-  expect(fmtDur((145 * 60 + 17) * 60_000)).toBe('6d 1h')
-})
-
-const body = (x: Partial<DeckData>, w: number) => deck(data(x), w, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join(''))
-
-test('task: centred title, stats, branch, then the model box; the title replaces the prompt', () => {
-  const rows = body({}, 42)
-  expect(rows[0]!.trim()).toBe('◎ Add GDScript support')
-  expect(rows[1]!.trim()).toBe('1h 00m · 12 turns · 3 files +40 −7')
-  expect(rows[2]!.trim()).toBe('✎ 1 edited 2 read')
-  expect(rows[3]!.trim()).toBe('⎇ main')
-  expect(rows[4]!.trim()).toMatch(/^╭─+╮$/)
-  expect(rows.at(-1)!.trim()).toMatch(/^╰─+╯$/)
-  expect(rows.join('\n')).toContain('opus-5-5')
-  expect(rows.join('\n')).not.toContain('the parser')
-  expect(body({ running: false }, 42)[0]!.trim()).toBe('✔ Add GDScript support')
-  const busy = body({ running: true, phase: { kind: 'tool', verb: 'editing', target: 'hooks/deck.tsx' } }, 40)
-  expect(busy.join('|')).not.toMatch(/editing|idle|writing/)
-  expect(deck(data(), 40, 0, 3.6e6)[0]!.body.flat().find(s => s.t === ' opus-5-5 ')).toMatchObject({ bg: 'claude' })
-})
-
-test('task: untitled shows naming task… and never the prompt text', () => {
-  const t = body({ title: undefined }, 42).join('\n')
-  expect(t).toContain('naming task…')
-  expect(t).not.toContain('GDScript')
-  expect(body({ title: undefined, task: undefined, taskAt: undefined }, 42).join('\n')).toContain('your next prompt becomes the task')
-})
-
-test('task: box rows are boxed, columns fit, calm shares the grid, no box under 40', () => {
-  const all = { lean: 'full', testing: 'thorough', model: 'sonnet-5-5', advisorModel: 'opus', calm: 'on' } as const
-  const wide = body(all, 80)
-  expect(wide.some(l => l.includes('lean ▰▰ full') && l.includes('testing ▰▰ thorough'))).toBe(true)
-  expect(wide.some(l => l.includes('advisor opus') && l.includes('calm ▰ on'))).toBe(true)
-  expect(wide.join('\n')).not.toContain(' =')
-  expect(wide.some(l => l.includes('─────') && !l.includes('╭') && l.includes('─'.repeat(10)))).toBe(true)
-  const one = body(all, 42)
-  expect(one.some(l => l.includes('calm ▰ on') && l.includes('│'))).toBe(true)
-  const narrow = body(all, 30)
-  expect(narrow.some(l => /[╭╮│╰╯]/.test(l))).toBe(false)
-  expect(narrow.some(l => l.includes('calm ▰ on'))).toBe(true)
-  expect(body({ lean: undefined }, 80).some(l => l.includes('lean'))).toBe(false)
-  for (const w of [24, 30, 39, 40, 42, 60, 80]) for (const l of body({ ...all, delegated: 100, advisorModel: 'haiku' }, w)) expect([...l].length).toBeLessThanOrEqual(w)
-})
-
-test('task: advisor model and the weaker warning render without a level; no workload chip', () => {
-  const t = (w: number, x: Partial<DeckData>) => body(x, w).join('\n')
-  expect(t(80, { tokens: { input: 200, output: 100, cacheRead: 0, cacheWrite: 0 }, delegated: 100 })).not.toContain('delegated')
-  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'haiku' })).toContain('⚠ weaker')
-  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).toContain('advisor opus')
-  expect(t(80, { model: 'sonnet-5-5', advisorModel: 'opus' })).not.toContain('⚠')
-  expect(t(80, { model: 'sonnet-5-5' })).not.toContain('advisor')
-})
-
-test('marquee: fits as is; too long scrolls while running, is cut with … when idle', () => {
-  expect(marquee('short', 10, 3, true)).toBe('short')
-  expect(marquee('a long goal that does not fit', 10, 0, false)).toBe('a long go…')
-  const a = marquee('a long goal that does not fit', 10, 0, true), b = marquee('a long goal that does not fit', 10, 4, true)
-  expect([...a].length).toBe(10)
-  expect(a).not.toBe(b)
-  expect(marquee('a long goal that does not fit', 10, 4, false)).toBe(marquee('a long goal that does not fit', 10, 0, false))
-})
-
-test('bottomStack: exactly free rows; drops strip, then pipe', () => {
-  const L = (t: string): Line => [{ t }]
-  const parts = { pipe: [L('P')], strip: [L('S1'), L('S2')] }
-  const flat = (r: Line[]) => r.map(l => l.map(s => s.t).join(''))
-  for (const free of [2, 6, 12, 20]) expect(bottomStack(parts, free)).toHaveLength(free)
-  expect(bottomStack(parts, 0)).toEqual([])
-  expect(flat(bottomStack(parts, 20))).toEqual([...Array.from({ length: 17 }, () => ''), 'P', 'S1', 'S2'])
-  expect(flat(bottomStack(parts, 4))).toEqual(['', 'P', 'S1', 'S2'])
-  expect(flat(bottomStack(parts, 2))).toEqual(['', 'P'])
-  expect(flat(bottomStack(parts, 1))).toEqual(['P'])
-  expect(flat(bottomStack({ ...parts, strip: [] }, 4))).toEqual(['', '', '', 'P'])
-})
-
-test('deck: fits 24, 40 and 80 columns with 0 or 2 agents; empty sections are absent; no checks section', () => {
-  for (const w of [24, 40, 80]) for (const na of [0, 2]) {
-    const d = data({ agents: [agent('a'), agent('b', { endedAt: 3.6e6 - 5000 })].slice(0, na), drift: drift(95, 1, 60), todos: five(1), history: HIST, ctxSeries: [20, 30, 45, 59], fiveSeries: [0, 10, 20, 30, 42].map((pct, i) => ({ at: i * 60_000, pct })) })
-    const secs = deck(d, w, 3, 3.6e6)
-    for (const l of layout(secs, w, 3, true)) expect(len(l)).toBeLessThanOrEqual(w)
-    expect(secs.some(x => x.id === 'agents')).toBe(na > 0)
-    expect(secs.some(x => x.id === 'checks')).toBe(false)
-    expect(secs.some(x => x.id === 'now')).toBe(false)
-  }
-})
-
-test('agents: one compact row each, running first; the title counts running agents and all their tokens', () => {
-  const secs = deck(data({ agents: [agent('b', { endedAt: 3.6e6 - 5000 }), agent('a')] }), 60, 0, 3.6e6)
-  const ag = secs.find(x => x.id === 'agents')!
-  expect(ag.title).toBe('⌁ AGENTS')
-  expect(ag.meta).toBe('1 running · 25k total')
-  const rows = ag.body.map(l => l.map(s => s.t).join(''))
-  expect(rows.length).toBe(2)
-  expect(rows[0]).toMatch(/^⠋ audit part a · Explore · haiku-5-5 · 12k 1m$/)
-  expect(rows[1]).toBe('✔ audit part b · Explore · haiku-5-5 · 12k')
-  expect(ag.body[1]![3]!.d).toBe(true)
-})
-
-test('agents: all running workers show, ended ones cap at 4, 12 cards cap at 9 + remainder', () => {
-  const run = Array.from({ length: 6 }, (_, i) => agent(`r${i}`))
-  const ended = Array.from({ length: 3 }, (_, i) => agent(`e${i}`, { endedAt: 3.6e6 - 5000 }))
-  const rows = deck(data({ agents: [...ended, ...run] }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.body.map(l => l.map(s => s.t).join(''))
-  expect(rows.slice(0, 6).every(r => !r.startsWith('✔'))).toBe(true)
-  expect(rows.slice(6, 9).every(r => r.startsWith('✔'))).toBe(true)
-  const cards = Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, owns: [] }))
-  const c = deck(data({ projectAgents: cards }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.body.map(l => l.map(s => s.t).join(''))
-  expect(c.length).toBe(11)
-  expect(c[0]).toBe('created')
-  expect(c[10]).toBe('+3 more')
-})
-
-test('agents: a typed worker shows its card icon after the spinner; untyped unchanged', () => {
-  const secs = deck(data({ agents: [agent('a', { type: 'checker' }), agent('b', { type: undefined })], projectAgents: [{ name: 'checker', icon: '◆', owns: [] }] }), 80, 0, 3.6e6)
-  const body = secs.find(x => x.id === 'agents')!.body
-  expect(body[0]![2]!.t).toBe('◆')
-  expect(body[0]![3]!.t).toBe(' ')
-  expect(body[1]!.map(s => s.t).join('')).toMatch(/^⠋ audit part b · haiku-5-5 · 12k 1m$/)
-})
-
-test('agentTag: general-purpose reads general, other types unchanged, none is empty', () => {
-  expect(agentTag('general-purpose')).toBe('general')
-  expect(agentTag('Explore')).toBe('Explore')
-  expect(agentTag(undefined)).toBe('')
-})
-
-const doneRow = (x: object) => deck(data({ agents: [{ id: 'a', task: 'Rebase root', type: 'general-purpose', model: 'sonnet-5-5', tokens: 40000, steps: 1, startedAt: 0, endedAt: 1, ...x }] }), 60, 0, 3.6e6)
-  .find(s => s.id === 'agents')!.body[0]!.map(s => s.t).join('')
-
-test('agent row: task first, then the tag, then model·effort', () => {
-  const row = doneRow({ effort: 'medium' })
-  expect(row.indexOf('Rebase root')).toBeLessThan(row.indexOf('general'))
-  expect(row).toContain('sonnet-5-5·medium')
-})
-
-test('agent row: without effort the model is followed by a spaced dot', () => {
-  const row = doneRow({})
-  expect(row).toContain('sonnet-5-5 · 40')
-  expect(row).not.toContain('sonnet-5-5·')
-})
-
 test('applyStep: effort is stored on the agent, and a step without effort keeps it', () => {
   const u = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
   let s = { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } as { tokens: DeckData['tokens']; agents?: DeckData['agents'] }
@@ -248,20 +63,6 @@ test('applyStep: effort is stored on the agent, and a step without effort keeps 
   expect(s.agents![0]!.effort).toBe('high')
   s = applyStep(s, { agentId: 'a1', model: 'claude-haiku-5-5' }, u, 10)
   expect(s.agents![0]!.effort).toBe('high')
-})
-
-test('idle frames are static, and every colour is a theme name', () => {
-  const d = data({ running: false, agents: [agent('a')], todos: five(2) })
-  const draw = (f: number) => JSON.stringify(layout(deck(d, 46, f, 3.6e6), 48, f, false))
-  expect(draw(1)).toBe(draw(9))
-  const THEME = new Set(['claude', 'success', 'error', 'warning', 'suggestion', 'subtle'])
-  for (const run of [true, false]) {
-    const lines = layout(deck(data({ running: run, agents: [agent('a')], drift: drift(95, 1, 60), todos: [...five(1), { text: 'w', state: 'working' }], history: HIST }), 46, 4, 3.6e6), 48, 4, run)
-    for (const l of lines) for (const s of l) {
-      if (s.c !== undefined) expect(THEME.has(s.c)).toBe(true)
-      expect('inv' in s).toBe(false)
-    }
-  }
 })
 
 test('sub-agent steps add up on their own card; at most 6 agents are kept', () => {
@@ -298,19 +99,6 @@ test('delegated sums every sub-agent step even after old cards are dropped', () 
   expect(s.agents!.length).toBe(6)
 })
 
-test('tab layout: lower-case filled title tabs with a rule; the light sweeps only while running', () => {
-  const secs = deck(data({ agents: [agent('a')] }), 44, 7, 3.6e6)
-  const on = layout(secs, 46, 7, true).map(l => l.map(s => s.t).join(''))
-  expect(on.some(l => l.startsWith(' ◷ session  ─'))).toBe(true)
-  expect(on.some(l => l.startsWith(' ⌁ agents  1 running · 12k total ─'))).toBe(true)
-  expect(on.some(l => l.includes('/helm:'))).toBe(false)
-  for (const l of on) expect([...l].length).toBeLessThanOrEqual(46)
-  // the light moves along the agents rule over a few frames
-  expect(Array.from({ length: 40 }, (_, f) => layout(secs, 46, f, true)).some(ls => ls.some(l => l.some(s => s.t.includes('━'))))).toBe(true)
-  const off = layout(secs, 46, 7, false).map(l => l.map(s => s.t).join(''))
-  expect(off.some(l => l.includes('━'))).toBe(false)
-})
-
 test('verdict: tests decide, then whole-file reads, untested edits, no tools', () => {
   const c = (x: object) => ({ seq: 'r', at: 0, tok0: 0, whole: 0, edits: 0, ...x })
   expect(verdict(c({ tests: false })).result).toBe('err')
@@ -321,38 +109,7 @@ test('verdict: tests decide, then whole-file reads, untested edits, no tools', (
   expect(verdict(c({})).text).toBe('done')
 })
 
-test('drift gauge: one row, the bar in its zone colour, a word for the zone; no scale', () => {
-  const g = driftGauge(0.6, 46)
-  expect(g.length).toBe(1)
-  expect(g[0]!.filter(x => /[▰▱]/.test(x.t)).map(x => x.c)).toEqual(['warning', 'subtle'])
-  expect(g[0]!.map(x => x.t).join('')).toContain('drifting')
-  expect(driftGauge(0.8, 46)[0]!.map(x => x.t).join('')).toContain('start fresh')
-  expect(driftGauge(0.2, 30)[0]!.map(x => x.t).join('')).toContain('ok')
-})
-
-// The deck's open is fire-and-forget: let it land before counting.
 const settle = () => new Promise<void>(r => (globalThis as unknown as { setTimeout: (f: () => void, ms: number) => unknown }).setTimeout(r, 50))
-
-test('/clear (session.end, reason clear, no session.start after it) reopens the deck', async ($, on) => {
-  const opened: string[] = []
-  on('ui.open', (_, e) => { opened.push((e as { id: string }).id); return { value: { isPlaced: true } } })
-  on('clock.every', () => ({ value: undefined }))
-  on('session.end', () => ({ sessionId: 's1' }))
-  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
-  expect(opened).toContain('helm-deck')
-  await settle()
-  const n = opened.length
-  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's2', resume: { id: 's2' } } as never)
-  await settle()
-  expect(opened.length).toBe(n)
-})
-
-test('deck: a fresh session with no touched files, history or turn yet still draws', () => {
-  const t = text(deck(data({ touched: undefined, history: undefined, cur: undefined, feed: [], turns: 0 }), 46, 0, 3.6e6))
-  expect(t).toContain('Add GDScript')
-  expect(t).toContain('0 turns')
-  expect(t).not.toContain('edited')
-})
 
 test('deck on/off: on unless stored off', () => {
   expect(isDeckOn(undefined)).toBe(true)
@@ -383,29 +140,26 @@ const said = (r: unknown) => String((r as { result?: string; deny?: string }).re
 const deckTool = ($: Parameters<Parameters<typeof test>[1]>[0], args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__helm__deck', ...args } as never)
 
 
-test('deck tool: off closes and stays off across /clear and a new session; on reopens', async ($, on) => {
+test('deck tool: off stays off across /clear and a new session; on and open turn it on; no pane is ever opened', async ($, on) => {
   const stored: Record<string, unknown> = {}
-  const { opened, closed, clock } = stubDeck(on, stored)
+  const { opened, clock } = stubDeck(on, stored)
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
   await clock.advance(3000)
-  expect(opened).toContain('helm-deck')
 
   expect(said(await deckTool($, { action: 'off' }))).toBe('Deck off.')
-  expect(closed).toContain('helm-deck')
   expect(stored['deckOn:/proj']).toBe(false)
-  opened.length = 0
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
   await clock.advance(6000)
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
   await clock.advance(3000)
-  expect(opened).toEqual([])
+  expect(stored['deckOn:/proj']).toBe(false)
 
   expect(said(await deckTool($, { action: 'on' }))).toBe('Deck on.')
   expect(stored['deckOn:/proj']).toBe(true)
-  expect(opened).toContain('helm-deck')
   expect(said(await deckTool($, { action: 'task', text: 'ship it' }))).toBe('Deck task set: ship it')
   expect(said(await deckTool($, { action: 'reset' }))).toBe('Deck reset.')
-  expect(said(await deckTool($, { action: 'open' }))).toBe('Deck opened.')
+  expect(said(await deckTool($, { action: 'open' }))).toBe('Deck on.')
+  expect(opened).toEqual([])
 })
 
 test('todo: TodoWrite replaces the list; TaskCreate adds, TaskUpdate changes or deletes by id', () => {
@@ -418,27 +172,6 @@ test('todo: TodoWrite replaces the list; TaskCreate adds, TaskUpdate changes or 
   t = applyTodo(t, 'TaskUpdate', { taskId: '2', status: 'deleted' }, '')
   expect(t).toEqual([{ id: '4', text: 'first', state: 'working' }])
   expect(applyTodo(t, 'Read', {}, '')).toBe(t)
-})
-
-test('todo section: counts, states, hidden without a list', () => {
-  const secs = deck(data({ todos: [{ text: 'read', state: 'done' }, { text: 'edit', state: 'working' }, { text: 'test', state: 'todo' }] }), 46, 0, 3.6e6)
-  const t = secs.find(x => x.id === 'todo')!
-  expect(t.meta).toBe('1 of 3')
-  expect(t.body.map(l => l.map(s => s.t).join(''))).toEqual(['✔ read', '⠋ edit', '○ test'])
-  expect(deck(data(), 46, 0, 3.6e6).some(x => x.id === 'todo')).toBe(false)
-})
-
-test('turns: no turns section; the header shows the lean level next to effort', () => {
-  expect(deck(data({ history: HIST }), 50, 0, 3.6e6).some(x => x.id === 'turns')).toBe(false)
-  const head = (lean?: 'off' | 'lite' | 'full') => text(deck(data({ lean }), 60, 0, 3.6e6).slice(0, 1))
-  // lean is a bar like effort's: ▰ cells grow with the level, then its name
-  const chip = (lean: 'off' | 'lite' | 'full') => deck(data({ lean }), 60, 0, 3.6e6)[0]!.body.flat().filter(s => s.c === 'success' && s.b).map(s => s.t.trim())
-  expect(head('full')).toContain('lean ▰▰ full')
-  expect(head('lite')).toContain('lean ▰▱ lite')
-  expect(head('off')).toContain('lean ▱▱ off')
-  expect(deck(data({ lean: 'full' }), 60, 0, 3.6e6)[0]!.body.map(l => l.map(s => s.t).join('')).some(l => l.includes('medium') && l.includes('lean'))).toBe(false)
-  for (const l of ['off', 'lite', 'full'] as const) expect(chip(l)).toEqual([l])
-  expect(head()).not.toContain('lean')
 })
 
 test('series: context per turn, capped', () => {
@@ -469,49 +202,6 @@ test('series: 5h per minute, resets with its window', () => {
   let k = addFive(undefined, undefined, 1, undefined, 0)
   for (const t of [60_000, 120_000]) k = addFive(k.fiveSeries, k.fiveAt, 2, undefined, t)
   expect(k.fiveSeries.length).toBe(3)
-})
-
-test('session: a context bar and a 5h bar at 24, 40 and 80 columns, never braille, even with a long 5h series', () => {
-  const txt = (l: Line) => l.map(s => s.t).join('')
-  const lim = [{ kind: 'five_hour', percentUsed: 42, resetsAt: 3 * 3600 }]
-  const fiveSeries = Array.from({ length: 200 }, (_, i) => ({ at: i * 60_000, pct: 4 + (i % 40) }))
-  for (const w of [24, 40, 80]) {
-    const lines = deck(data({ limits: lim, fiveSeries, ctxSeries: [20, 30, 45, 59] }), w, 0, 3.6e6).find(s => s.id === 'session')!.body
-    const ctx = lines.find(l => ['context', 'ctx'].includes(l[0]?.t.trim() ?? ''))!
-    expect(ctx.some(s => /[▰▱]/.test(s.t))).toBe(true)
-    expect(txt(ctx)).toContain('59%')
-    const five = lines.find(l => l[0]?.t.trim() === '5h')!
-    expect(five.some(s => /[▰▱]/.test(s.t))).toBe(true)
-    expect(txt(five)).toContain('42%')
-    for (const l of lines) {
-      expect(/[⠀-⣿]/.test(txt(l))).toBe(false)
-      expect([...txt(l)].length).toBeLessThanOrEqual(w)
-    }
-  }
-})
-
-test('pipeline: one centred pill per phase, idle is dim and still, short or narrow draws nothing', () => {
-  const THEME = new Set(['claude', 'success', 'warning', 'error', 'suggestion', 'subtle', undefined])
-  const str = (ls: ReturnType<typeof pipeline>) => ls.map(l => l.map(s => s.t).join('')).join('\n')
-  const phases = [{ kind: 'thinking' as const }, toolPhase('Edit', { file_path: '/r/hooks/deck.tsx' }), { kind: 'waiting' as const }, { kind: 'idle' as const }]
-  const drawn = phases.map(p => pipeline(p, 2, 40, 1, 5700))
-  expect(new Set(drawn.map(str)).size).toBe(4)
-  for (const ls of drawn) {
-    expect(ls.length).toBe(1)
-    for (const l of ls) { expect(len(l)).toBeLessThanOrEqual(40); for (const s of l) { expect(THEME.has(s.c)).toBe(true); expect(THEME.has(s.bg)).toBe(true) } }
-  }
-  expect(str(drawn[0]!).trim()).toBe('⠹ model · thinking 5.7k')
-  expect(str(pipeline({ kind: 'thinking' }, 0, 40, 1)).trim()).toBe('⠋ model · thinking')
-  expect(str(drawn[1]!)).toContain('✎ editing hooks/deck.tsx')
-  expect(drawn[1]![0]!.find(s => s.bg)).toMatchObject({ bg: 'suggestion' })
-  expect(str(drawn[2]!)).toContain('waiting on you')
-  expect(str(drawn[3]!).trim()).toBe('○ idle')
-  expect(drawn[3]![0]!.find(s => s.t.includes('idle'))).toMatchObject({ c: 'subtle', d: true })
-  expect(str(pipeline({ kind: 'idle' }, 0, 30, 1))).toBe(str(pipeline({ kind: 'idle' }, 77, 30, 1)))
-  expect(str(pipeline({ kind: 'thinking' }, 0, 30, 1))).not.toBe(str(pipeline({ kind: 'thinking' }, 2, 30, 1)))
-  expect(pipeline({ kind: 'thinking' }, 0, 30, 0)).toEqual([])
-  expect(pipeline({ kind: 'thinking' }, 0, 23, 1)).toEqual([])
-  expect(str(pipeline(toolPhase('Bash', { command: 'make check 2>&1' }), 0, 40, 1)).trim()).toBe('✔ testing make check')
 })
 
 test('keepLimits: a kind missing from an update is kept until its reset passes', () => {
@@ -567,7 +257,7 @@ test('suggest: retro after commit with checks passing, and when context ≥ 80%'
 })
 
 test('skills: command names and the history list', () => {
-  expect(skillCommand('/helm:prompt x')).toBe('helm:prompt')
+  expect(skillCommand('/helm:brief x')).toBe('helm:brief')
   expect(skillCommand('/clear')).toBeUndefined()
   expect(skillCommand('/brainstorm', ['brainstorm'])).toBe('brainstorm')
   const l = [1, 2, 3, 4].map(i => ({ name: `s${i}`, at: i, via: 'tool' as const }))
@@ -575,52 +265,11 @@ test('skills: command names and the history list', () => {
   expect(addSkill(l, { name: 's5', at: 9, via: 'tool' }).map(s => s.name)).toEqual(['s2', 's3', 's4', 's5'])
 })
 
-test('deck: skills section sits between session and agents and fits', () => {
-  for (const w of [32, 60]) {
-    const on = deck(data({ running: true, skillsSince: 10, agents: [agent('a')], skills: [{ name: 'mattpocock-skills:tdd', at: 5, via: 'tool' }, { name: 'superpowers:systematic-debugging', at: 20, via: 'tool' }] }), w, 0, NOW)
-    const ids = on.map(x => x.id)
-    expect(ids.indexOf('skills')).toBe(ids.indexOf('session') + 1)
-    expect(ids.indexOf('agents')).toBe(ids.indexOf('skills') + 1)
-    const sk = on.find(x => x.id === 'skills')!
-    expect(sk.tone).toBe('claude')
-    expect(sk.body[0]!.map(s => s.t).join('')).toContain('▸ superpowers:systematic-debugg')
-    for (const l of sk.body) expect(len(l)).toBeLessThanOrEqual(w)
-  }
-  expect(deck(sg(), 46, 0, NOW).some(x => x.id === 'skills')).toBe(false)
-})
-
 test('suggestSkill: a failing test from before taskAt does not trigger debugging', () => {
   expect(suggestSkill(sg({ feed: [T(1, 'bad')], taskAt: 100 }), NOW)).toBeUndefined()
 })
 
-test('deck: with skills, session and agents sections still show at w=60', () => {
-  const ids = deck(data({ skills: [{ name: 'helm:prompt', at: 5, via: 'tool' }], agents: [agent('a')] }), 60, 0, NOW).map(x => x.id)
-  expect(ids).toContain('session')
-  expect(ids).toContain('agents')
-  expect(ids).toContain('skills')
-})
-
 const txtOf = (l: { t: string }[]) => l.map(s => s.t).join('')
-
-test('agents: shown rows plus the remainder equal the header total', () => {
-  const ag = ['a', 'b', 'c', 'd', 'e'].map((id, i) => agent(id, { tokens: 1000 * (i + 1), endedAt: 3.6e6 - 1000 * (5 - i) }))
-  const sec = deck(data({ agents: ag }), 60, 0, 3.6e6).find(x => x.id === 'agents')!
-  expect(sec.meta).toBe('15k total')
-  const rows = sec.body.map(txtOf)
-  expect(rows.length).toBe(5)
-  expect(rows.at(-1)).toBe('+1 more · 1.0k')
-  expect(rows.slice(0, 4).join(' ')).toMatch(/5\.0k.*4\.0k.*3\.0k.*2\.0k/)
-  expect(deck(data({ agents: ag, delegated: 500_000 }), 60, 0, 3.6e6).find(x => x.id === 'agents')!.meta).toBe('500k total')
-})
-
-test('session tail: agents item only when delegated > 0', () => {
-  const tail = (x: object, w = 60) => txtOf(deck(data({ tokens: { input: 5000, output: 2000, cacheRead: 0, cacheWrite: 0 }, ...x }), w, 0, 3.6e6).find(s => s.id === 'session')!.body.at(-1)!)
-  expect(tail({ delegated: 201_000 })).toContain('⌁ 201k agents')
-  expect(tail({ delegated: 201_000 }, 24)).toContain('⌁201k')
-  expect(tail({ delegated: 201_000 }, 24)).not.toContain('agents')
-  expect(tail({ delegated: 0 })).not.toContain('agents')
-  expect(tail({})).not.toContain('agents')
-})
 
 test('suggestSkills: new rules, priority, cap of 3, auto flags', () => {
   const names = (x: Partial<DeckData>) => suggestSkills(sg(x), NOW).map(r => r.name)
@@ -664,69 +313,6 @@ test('context rule ranks after diagnose, before retro', () => {
   expect(r.slice(0, 3)).toEqual(['mattpocock-skills:diagnosing-bugs', 'retro'])
 })
 
-test('skills section: retro renders ⚡ auto, other suggestions →', () => {
-  const rows = deck(sg({ feed: [E(5), { at: 7, kind: 'run' as const, text: 'git commit -m x', note: 'commit' }], ctx: { window: 100, percent: 90 } }), 80, 0, NOW).find(x => x.id === 'skills')!.body.map(txtOf)
-  expect(rows[0]).toBe('→ mattpocock-skills:pr · committed, no PR body')
-  expect(rows.some(r => r.startsWith('⚡ retro · auto · context near full'))).toBe(true)
-  expect(rows.some(r => r.startsWith('⚡ mattpocock'))).toBe(false)
-})
-
-test('knowStrip: bar cells add up, legend, empty, stale, fit', () => {
-  const text = (l: ReturnType<typeof knowStrip>, i: number) => l[i]!.map(s => s.t).join('')
-  expect(KNOW_ROWS).toBe(2)
-  const mix = { find: 1, read: 50, edit: 3, run: 0, test: 7, know: 20 }
-  const l = knowStrip({ mix }, 0, 60, KNOW_ROWS)
-  expect(l).toHaveLength(2)
-  const cells = l[0]!.filter(s => s.t.startsWith('▰'))
-  expect(cells.reduce((n, s) => n + s.t.length, 0)).toBe(30)
-  expect(cells).toHaveLength(5)
-  expect(cells.every(s => s.t.length >= 1)).toBe(true)
-  expect(text(l, 0)).toContain('↯25%')
-  // one legend row, glyph and word per kind in use, in its tone, centred
-  expect(text(l, 1).trim()).toBe('⌕find ≡read ✎edit ✔test ↯know')
-  expect(l[1]!.find(s => s.t.includes('✎edit'))).toMatchObject({ c: 'warning' })
-  expect(len(l[1]!)).toBeLessThanOrEqual(60)
-  expect(text(l, 1)).not.toContain('⚠')
-  expect(text(knowStrip({ mix, stats: { entries: 1, bytes: 1, coverage: 1, stale: 2 } }, 0, 60, KNOW_ROWS), 1)).toContain('↯know ⚠2')
-  expect(knowStrip({ mix, op: 'write', at: 1000 }, 1500, 60, KNOW_ROWS)[0]!.find(s => s.bg)!.bg).toBe('warning')
-  const empty = knowStrip({}, 0, 40, KNOW_ROWS)
-  expect(text(empty, 0).trim()).toBe('▱'.repeat(30))
-  expect(text(empty, 1)).toContain('≡ know')
-  expect(knowStrip({ mix }, 0, 23, KNOW_ROWS)).toEqual([])
-  expect(knowStrip({ mix }, 0, 40, KNOW_ROWS - 1)).toEqual([])
-  expect(text(knowStrip({ mix: { ...ZERO_MIX, run: 300, know: 1 } }, 0, 60, KNOW_ROWS), 0)).toContain('↯<1%')
-  expect(text(knowStrip({ mix: { ...ZERO_MIX, run: 5, know: 0 } }, 0, 60, KNOW_ROWS), 0)).toContain('↯0%')
-})
-
-test('kindOf: one kind per call, knowledge is not read', () => {
-  expect(kindOf('Read', { file_path: '/r/.claude/helm/knowledge/x.md' })).toBe('know')
-  expect(kindOf('Read', { file_path: 'a.ts' })).toBe('read')
-  expect(kindOf('Grep', {})).toBe('find')
-  expect(kindOf('Bash', { command: 'make test' })).toBe('test')
-  expect(kindOf('Bash', { command: 'ls' })).toBe('run')
-  expect(kindOf('mcp__helm__knowledge', { action: 'graph' })).toBe('know')
-  expect(kindOf('Agent', {})).toBeUndefined()
-  expect(kindOf('Bash', { command: 'cat .claude/helm/knowledge/index.md' })).toBe('know')
-})
-
-test('knowOp: classifies knowledge tool and file reads', () => {
-  expect(knowOp('mcp__helm__knowledge', { action: 'add' })).toBe('write')
-  expect(knowOp('mcp__helm__knowledge', { action: 'status' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/p/.claude/helm/knowledge/index.md' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/p/.claude/helm/GLOSSARY.md' })).toBe('read')
-  expect(knowOp('Bash', { command: 'cat .claude/helm/knowledge/vision.md' })).toBe('read')
-  expect(knowOp('Read', { file_path: '/r/x.ts' })).toBeUndefined()
-  expect(knowOp('Bash', { command: 'cat .claude/helm/knowledge/index.md' })).toBe('read')
-  expect(knowOp('Bash', { command: 'grep -n x GLOSSARY.md' })).toBe('read')
-  expect(knowOp('Bash', { command: 'ls' })).toBeUndefined()
-  expect(knowOp('Bash', { command: 'grep foo src/a.ts' })).toBeUndefined()
-  expect(kindOf('Bash', { command: 'ls' })).toBe('run')
-  expect(kindOf('Bash', { command: 'grep foo src/a.ts' })).toBe('run')
-  for (const a of ['graph', 'find', 'why', 'specs']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('read')
-  for (const a of ['retro', 'spec']) expect(knowOp('mcp__helm__knowledge', { action: a })).toBe('write')
-  expect(knowOp('mcp__helm__knowledge', { action: 'zzz' })).toBeUndefined()
-})
-
 test('anchorTask: text re-anchors drift, a title alone only names, a title is at most 5 words', () => {
   const s0 = { task: 'old', taskAt: 1, taskTerms: ['old'], recent: [['x']], turns: 7, title: 'Old name' }
   const named = anchorTask(s0, undefined, ' Fix the deck layout now please ', 5)
@@ -739,39 +325,6 @@ test('anchorTask: text re-anchors drift, a title alone only names, a title is at
   expect(anchorTask(s0, '', '', 9)).toBe(s0)
   expect(anchorTask({ ...s0, judge: { verdict: 'fresh' as const, why: 'x', turn: 1 } }, 'new text', undefined, 9).judge).toBe(undefined)
   expect(titleOf('x'.repeat(60))).toBe('x'.repeat(40))
-})
-
-test('session: no title, drifting word or start-fresh line, whatever the title says', () => {
-  const rows = deck(data({ title: 'Add GDScript support', drift: drift(59, 0.9, 12) }), 46, 0, 3.6e6).find(s => s.id === 'session')!.body.map(l => l.map(s => s.t).join(''))
-  for (const r of rows) for (const x of ['Add GDScript support', 'Drifting', 'Start fresh', '→']) expect(r).not.toContain(x)
-})
-
-test('deck: section ids run head, session, skills, agents, todo; no focus, usage or live sections', () => {
-  const ids = deck(data({ running: true, skillsSince: 10, skills: [{ name: 'helm:prompt', at: 20, via: 'tool' }], agents: [agent('a')], todos: five(1) }), 60, 0, 3.6e6).map(x => x.id)
-  expect(ids).toEqual(['head', 'session', 'skills', 'agents', 'todo'])
-  for (const x of ['focus', 'usage', 'live']) expect(ids).not.toContain(x)
-})
-
-test('agents: project cards show with no workers, a created row, and the meta counts them', () => {
-  const cards = [{ name: 'bench', model: 'haiku-5-5', effort: 'low', owns: [] }, { name: 'plugin-dev', model: 'sonnet-5-5', owns: ['hooks/deck.tsx'] }]
-  const ag = deck(data({ projectAgents: cards }), 60, 0, 3.6e6).find(s => s.id === 'agents')!
-  expect(ag.meta).toBe('2 created')
-  const rows = ag.body.map(l => l.map(s => s.t).join(''))
-  expect(rows).toContain('created')
-  expect(rows.some(r => r.startsWith('○ ◇ bench'))).toBe(true)
-  expect(rows.some(r => r.startsWith('○ ◇ plugin-dev'))).toBe(true)
-})
-
-test('agents: a card named like a worker type shows ✔ when the worker ended, ▸ while it runs', () => {
-  const card = [{ name: 'bench', owns: [] }]
-  const mark = (x: object) => deck(data({ agents: [agent('a', { type: 'bench', ...x })], projectAgents: card }), 60, 0, 3.6e6).find(s => s.id === 'agents')!.body.map(l => l.map(s => s.t).join('')).find(r => r.includes('bench') && !r.includes('audit'))
-  expect(mark({ endedAt: 3.6e6 - 1000 })).toMatch(/^✔ ◇ bench/)
-  expect(mark({})).toMatch(/^▸ ◇ bench/)
-})
-
-test('agents: absent with no workers and no cards', () => {
-  expect(deck(data({ agents: [], projectAgents: [] }), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
-  expect(deck(data(), 60, 0, 3.6e6).some(s => s.id === 'agents')).toBe(false)
 })
 
 test('migrateNotes: moved, both exist, kept, ignored', () => {
@@ -832,7 +385,7 @@ test('judge wiring: a failed call (no reply) is asked once and does not break th
   await turns($, 1) // the failed call left nothing in flight and did not throw: the deck still takes turns
 })
 
-const base = (x: Partial<DeckState> = {}): DeckState => ({ turns: 4, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], mix: { ...ZERO_MIX }, task: 'fix grid', taskAt: 7, ...x })
+const base = (x: Partial<DeckState> = {}): DeckState => ({ turns: 4, compactions: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, feed: [], recent: [], taskTerms: [], task: 'fix grid', taskAt: 7, ...x })
 const scoreOf = (s: DeckState) => driftOf({ ctxPct: 10, local: 0, turns: s.turns, compactions: s.compactions, judge: s.judge }).score
 
 test('applyJudge: the verdict lands in the state driftOf reads; no reply and a re-anchored task keep the local score', () => {
@@ -847,7 +400,196 @@ test('applyJudge: the verdict lands in the state driftOf reads; no reply and a r
   expect(applyJudge(base({ taskAt: 8 }), { verdict: 'fresh', why: 'x' }, 7, 4, 100).judge).toBe(undefined)
 })
 
-test('deck: the task check from set_task reaches the session compact line at 70% context', () => {
-  const rows = deck(data({ title: 'Fix it', check: 'make check', ctx: { tokens: 70, window: 100, percent: 70 } }), 80, 0, 3.6e6).find(x => x.id === 'session')!.body.map(l => l.map(s => s.t).join(''))
-  expect(rows.some(r => r.includes('/compact keep: Fix it') && r.includes('check make check'))).toBe(true)
+/** The band's text without the pet (last) and the fill rule before it. */
+const row = (d: DeckData, w = 100) => readout(d, w).slice(0, -1).map(x => x.t).join('').replace(/ ─+ $/, '').replace(/ $/, '')
+const petOf = (d: DeckData, w = 100, frame = 0) => readout(d, w, frame).at(-1)!
+const full = () => data({ running: false, limits: [{ kind: 'five_hour', percentUsed: 31 }, { kind: 'seven_day', percentUsed: 12 }] })
+const NIL = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+const G = '     '
+const USE = '◐ ctx 59%  ◷ 5h 31%'
+
+test('readout: icon and figure each for model and effort, lines, context, 5h, week and total tokens, categories apart; no cost', () => {
+  expect(row(full())).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok`)
+  expect(row(full())).not.toContain('$')
+})
+
+test('readout: herdr shows only when detected, and goes right after the tokens when narrow', () => {
+  expect(row(full())).not.toContain('herdr')
+  const d = { ...full(), herdr: true }
+  expect(row(d, 120)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok${G}⬢ herdr`)
+  expect(overflows(d, 120)).toBe(false)
+  expect(overflows(d, 90)).toBe(true)
+})
+
+test('readout: figures that are missing are left out, and no changes means no lines', () => {
+  const d = data({ model: undefined, effort: undefined, changes: undefined, ctx: undefined, limits: [], tokens: NIL, running: false })
+  expect(row(d)).toBe('')
+  expect(row(data({ running: false, changes: { files: 2, added: 0, removed: 0 }, limits: [] }))).toBe(`✦ opus-5-5 · medium${G}◐ ctx 59%${G}Σ 4.0k tok`)
+  expect(row(data({ limits: [{ kind: 'five_hour', percentUsed: 42 }] }))).toContain('5h 42%')
+  expect(row(data({ limits: [{ kind: 'five_hour', percentUsed: 42 }] }))).not.toContain('wk')
+})
+
+test('readout: when narrow the figures scroll as a loop, after a hold; the pet is the last cell and stays', () => {
+  const text = `✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok`
+  const at = (scroll: number, w = 45) => row(full(), w).length && readout(full(), w, 0, scroll)
+  const str = (l: ReturnType<typeof readout>) => l.slice(0, -1).map(x => x.t).join('')
+  const loop = text + ' '.repeat(5)
+  expect(petOf(full()).t.trim()).toBe('ʕ-ᴥ-ʔz')
+  expect(overflows(full(), 100)).toBe(false)
+  expect(overflows(full(), 45)).toBe(true)
+  // scroll 0..hold shows the start, then moves one cell per step
+  expect(str(at(0)!)).toBe((text.slice(0, 35)) + ' ')
+  expect(str(at(4)!)).toBe(str(at(0)!))
+  expect(str(at(5)!)).toBe(text.slice(1, 36) + ' ')
+  // wraps around: the window past the end continues from the start
+  const n = text.length + 5
+  expect(str(at(4 + n - 10)!)).toBe((loop + loop).slice(n - 10, n - 10 + 35) + ' ')
+  expect(str(at(4 + n)!)).toBe(str(at(0)!))
+  // every figure shows in some window; the width never exceeds w; the pet does not move with the scroll
+  const seen = new Set<string>()
+  for (let i = 0; i < n + 4; i++) {
+    const l = readout(full(), 45, 0, i)
+    expect(len(l)).toBeLessThanOrEqual(45)
+    expect(l.at(-1)).toEqual(petOf(full(), 45))
+    for (const f of ['opus-5-5', '+40', 'ctx 59%', '5h 31%', 'wk 12%', 'tok']) if (str(l).includes(f)) seen.add(f)
+  }
+  expect(seen.size).toBe(6)
+  expect(len(readout(full(), 12, 0, 7))).toBeLessThanOrEqual(12)
+  expect(petOf(full(), 12).t.trim()).toBe('ʕ-ᴥ-ʔz')
+})
+
+test('readout: a % is green below 70, warning from 70, error from 90, and the pet follows', () => {
+  const seg = (p: number, running = false) => ({ d: data({ running, model: undefined, effort: undefined, changes: undefined, tokens: NIL, ctx: { window: 200000, percent: p }, limits: [] }) })
+  const pctOf = (p: number) => readout(seg(p).d, 40).find(x => x.t.endsWith('%'))!
+  expect(pctOf(69).c).toBe('success')
+  expect(pctOf(70).c).toBe('warning')
+  expect(pctOf(89).c).toBe('warning')
+  expect(pctOf(90).c).toBe('error')
+  expect(petOf(seg(10, true).d, 40).t.trim()).toBe('ʕ•ᴥ•ʔ⠋')
+  expect(petOf(seg(10).d, 40).t.trim()).toBe('ʕ-ᴥ-ʔz')
+  expect(petOf(seg(75).d, 40).t.trim()).toBe('ʕ°ᴥ°ʔ')
+  expect(petOf(seg(95, true).d, 40).t.trim()).toBe('ʕ×ᴥ×ʔ')
+})
+
+test('pet: it animates with the frame, running and idle, keeps one width, and sleeps in z, zZ, zZz', () => {
+  const faces = (running: boolean) => [0, 1, 2, 3, 4].map(f => petFace(running, 10, f).t)
+  expect(new Set(faces(true)).size).toBeGreaterThan(3)
+  expect(faces(false).map(t => t.trim())).toEqual(['ʕ-ᴥ-ʔz', 'ʕ-ᴥ-ʔzZ', 'ʕ-ᴥ-ʔzZz', 'ʕ-ᴥ-ʔzZ', 'ʕ-ᴥ-ʔz'])
+  for (const t of [...faces(true), ...faces(false), petFace(false, 75, 1).t, petFace(false, 95, 0).t]) expect([...t].length).toBe(8)
+})
+
+test('readout: running sub agents get an icon; other sessions show only as 👥 after the herdr label, no count', () => {
+  const d = (x: Partial<DeckData>) => row(data({ running: false, model: undefined, effort: undefined, changes: undefined, ctx: undefined, limits: [], tokens: NIL, ...x }))
+  const ag = (id: string, endedAt?: number) => ({ id, task: 't', tokens: 1, steps: 1, startedAt: 0, endedAt })
+  const peers = [{ title: 'a', state: 'idle' }]
+  expect(d({ agents: [ag('a'), ag('b', 5)] })).toBe('⌬ 1 agent')
+  expect(d({ peers })).toBe('')
+  expect(d({ herdr: true })).toBe('⬢ herdr')
+  expect(d({ herdr: true, peers })).toBe('⬢ herdr 👥')
+  expect(d({ agents: [ag('a')], herdr: true, peers })).toBe('⌬ 1 agent  ⬢ herdr 👥')
+})
+
+test('readout: a thin rule fills the space before the pet, and nothing when there is no room', () => {
+  const l = readout(full(), 100)
+  expect(len(l)).toBe(100)
+  expect(l[l.length - 3]).toMatchObject({ c: 'subtle' })
+  expect(len(readout(full(), 30))).toBeLessThanOrEqual(30)
+  expect(row(full(), 95)).toBe(row(full(), 100))
+})
+
+const STATUS = { plugin: 'helm', component: 'StatusLine', props: { text: null, isManaged: false, isWorking: false, maxRows: 5, columns: 100 } } as const
+const ABOVE = { plugin: 'helm', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 100, scroll: { offset: 0, bodyRows: 5 }, view: {} } } as const
+
+async function bandSetup($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1]) {
+  stubDeck(on, {})
+  on('session.measure', () => ({ changed: [] }))
+  on('ui.render', ($, e) => { const { Text } = $.ui.resolve(e); return <Text>engine</Text> })
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 150000, percent: 75 }, rateLimits: [{ kind: 'five_hour', percentUsed: 31 }, { kind: 'seven_day', percentUsed: 12 }] } as never)
+}
+
+test('band: one row under the prompt with the figures; the engine\'s own row when there is no room', async ($, on) => {
+  await bandSetup($, on)
+  const ui = await $.ui.mount({ ...STATUS, surface: 'terminal' })
+  const row = await ui.find({ type: 'Text', text: /ctx/ })
+  expect(row?.text).toContain('ctx 75%')
+  expect(row?.text).toContain('5h 31%')
+  expect(row?.text).toContain('wk 12%')
+  expect(row?.text).not.toContain('$')
+  expect((await ui.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBe(1)
+  await ui.unmount()
+
+  const tight = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, maxRows: 1 }, surface: 'terminal' })
+  expect((await tight.find({ type: 'Text', text: /ctx/ }))?.text).toContain('ctx 75%')
+  expect((await tight.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBe(0)
+  await tight.unmount()
+
+  const none = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, maxRows: 0 }, surface: 'terminal' })
+  expect((await none.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
+  expect(await none.find({ type: 'Text', text: /ctx/ })).toBeUndefined()
+  await none.unmount()
+})
+
+test('band: a statusLine command\'s output stays and the band sits under it', async ($, on) => {
+  await bandSetup($, on)
+  const ui = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, text: 'cmd out' }, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /engine/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /ctx/ }))?.text).toContain('ctx 75%')
+  await ui.unmount()
+})
+
+test('band: above the prompt only off the terminal, where StatusLine is never raised', async ($, on) => {
+  await bandSetup($, on)
+  const desktop = await $.ui.mount({ ...ABOVE, surface: 'desktop' })
+  expect((await desktop.find({ type: 'Text', text: /ctx/ }))?.text).toContain('ctx 75%')
+  await desktop.unmount()
+  const term = await $.ui.mount({ ...ABOVE, surface: 'terminal' })
+  expect(await term.find({ type: 'Text', text: /ctx/ })).toBeUndefined()
+  expect((await term.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
+  await term.unmount()
+})
+
+test('applyTitle: the summary replaces the heuristic title; a re-anchored task, an explicit title or no reply keep what is there', () => {
+  const b = base({ title: 'Fix grid' })
+  expect(applyTitle(b, 'Repair grid layout', 7, 'Fix grid').title).toBe('Repair grid layout')
+  expect(applyTitle(b, undefined, 7, 'Fix grid')).toBe(b)
+  expect(applyTitle(base({ title: 'Fix grid', taskAt: 8 }), 'Repair grid layout', 7, 'Fix grid').title).toBe('Fix grid')
+  expect(applyTitle(base({ title: 'Mine' }), 'Repair grid layout', 7, 'Fix grid').title).toBe('Mine')
+})
+
+test('title wiring: haiku is asked for a summary only when no explicit title is given, and never overwrites one', async ($, on) => {
+  const asked: string[] = []
+  mock.clock(on, { now: Date.UTC(2026, 10, 22, 10, 0) })
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('session.usage', () => ({ value: { context: { window: 200000 }, rateLimits: [] } }) as never)
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('fs.list', () => ({ value: [] }))
+  on('process.run', (_, e) => {
+    const argv = JSON.stringify(e)
+    if (argv.includes('Summarize this coding request')) { asked.push(argv); return { value: { exitCode: 0, stdout: 'Summarized grid fix', stderr: '' } } as never }
+    return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
+  })
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'task', text: 'Fix the grid snapping bug', title: 'My title' } as never)
+  await flush()
+  expect(asked.length).toBe(0)
+  await $.tool.call({ tool: 'mcp__helm__deck', action: 'task', text: 'Fix the grid snapping bug' } as never)
+  await flush()
+  expect(asked.length).toBe(1)
+})
+
+test('advisorWeaker: compares model families (haiku < sonnet < opus < fable); unknown never warns', () => {
+  expect(advisorWeaker('opus-5-5', 'sonnet')).toBe(true)
+  expect(advisorWeaker('sonnet-5-5', 'opus')).toBe(false)
+  expect(advisorWeaker('opus-5-5', 'claude-haiku-5-5')).toBe(true)
+  expect(advisorWeaker('opus-5-5', 'claude-opus-5-5')).toBe(false)
+  expect(advisorWeaker('opus-5-5', 'gpt-x')).toBe(false)
+  expect(advisorWeaker(undefined, 'sonnet')).toBe(false)
+})
+
+test('readout: the advisor shows after the model, with a warning only when weaker', () => {
+  expect(row(data({ running: false, advisorModel: 'opus' }), 200)).toContain('✦ opus-5-5 · medium  ⌕ opus')
+  expect(row(data({ running: false, advisorModel: 'opus' }), 200)).not.toContain('⚠')
+  expect(row(data({ running: false, advisorModel: 'sonnet' }), 200)).toContain('⌕ sonnet ⚠')
+  expect(row(data({ running: false }), 200)).not.toContain('⌕')
 })

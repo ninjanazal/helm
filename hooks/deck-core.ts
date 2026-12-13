@@ -1,18 +1,13 @@
 /**
- * Deck: pure parts (no `$`), so they are unit-tested. The deck is a list of sections (session: drift, context,
- * limits, cost, tokens), skills, agents, todo) drawn open: a coloured title and a rule, no boxes. Colours are theme names only. While a turn
- * runs the spinner turns and a light sweeps the rule of the sections where work flows; idle, nothing moves.
+ * Deck: pure parts (no `$`), so they are unit-tested: the session's figures (drift, tokens, limits, context),
+ * its state helpers, and `readout`, the one-row band above the prompt. Colours are theme names only.
  */
 
 export * from './suggest'
 export * from './charts'
 import { bar, rule } from './charts'
 import { suggestSkills } from './suggest'
-import { KNOW_READ, KNOW_WRITE } from './knowledge'
-import type { KnowStats } from './knowledge'
 import type { AgentCard } from './knowledge/agents'
-import { sessionRows } from './deck-session'
-import { createdRows } from './deck-agents'
 import type { DeckAgent, DeckCheck, DeckJudge, DeckTodo } from '../types'
 
 /** A run of text: `c` its colour, `bg` a fill (the text then draws in `inverseText`), `b` bold, `d` dim. Theme names only. */
@@ -23,11 +18,12 @@ export type FeedItem = { at: number; kind: 'find' | 'read' | 'edit' | 'run' | 't
 
 export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 
-export type Mix = { find: number; read: number; edit: number; run: number; test: number; know: number }
-export const ZERO_MIX: Mix = { find: 0, read: 0, edit: 0, run: 0, test: 0, know: 0 }
 export type DeckData = {
-  /** This session's tool calls by kind, for the tool-mix strip. */
-  mix?: Mix
+  /** Other live sessions in this folder, and the titles this session waits for (see live.ts). */
+  peers?: { title: string; state: string }[]
+  waitingOn?: string[]
+  /** The session runs inside herdr (see herdr.ts). */
+  herdr?: boolean
   task?: string
   /** A short name for the task, shown in place of the prompt. */
   title?: string
@@ -88,7 +84,6 @@ export type DeckData = {
 export type Drift = { score: number; ctx: number; topic: number; turns: number }
 
 export const DRIFT_AT = 0.7
-const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 
 // ── skills ────────────────────────────────────────────────
 
@@ -97,7 +92,7 @@ export function addSkill(list: DeckSkill[] | undefined, s: DeckSkill): DeckSkill
   return [...(list ?? []).filter(x => x.name !== s.name), s].slice(-4)
 }
 
-/** The skill a prompt like "/helm:prompt foo" runs. Plugin skills have a ':'; a bare name counts only when known. */
+/** The skill a prompt like "/helm:brief foo" runs. Plugin skills have a ':'; a bare name counts only when known. */
 export function skillCommand(text: string, known?: Iterable<string>): string | undefined {
   const m = /^\s*\/([^\s/]+)/.exec(text)
   if (!m) return undefined
@@ -119,6 +114,110 @@ export function fmtTok(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`
   if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`
   return String(Math.round(n))
+}
+
+/** The band's usage % for one limit kind (`five_hour`, `seven_day`), by name; undefined when the engine has none yet. */
+const limitPct = (d: DeckData, re: RegExp): number | undefined => d.limits.find(l => re.test(l.kind))?.percentUsed
+
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+const PET_W = 8
+
+/** The pet follows the session: it works with a spinner while a turn runs, sleeps (z, zZ, zZz) when idle, is startled as the context fills (from 70%) and out at 90%. `frame` advances it. */
+export function petFace(running: boolean, ctx: number | undefined, frame: number): Seg {
+  const pad = (t: string) => t.padEnd(PET_W)
+  if (ctx !== undefined && ctx >= 90) return { t: pad('ʕ×ᴥ×ʔ'), c: 'error', b: true }
+  if (ctx !== undefined && ctx >= 70) return { t: pad(frame % 2 ? 'ʕ°ᴥ°ʔ!' : 'ʕ°ᴥ°ʔ'), c: 'warning', b: true }
+  if (running) return { t: pad(`${frame % 4 === 2 ? 'ʕ^ᴥ^ʔ' : 'ʕ•ᴥ•ʔ'}${SPINNER[frame % SPINNER.length]}`), c: 'claude', b: true }
+  return { t: pad(`ʕ-ᴥ-ʔ${['z', 'zZ', 'zZz', 'zZ'][frame % 4]}`), c: 'suggestion' }
+}
+
+/**
+ * The one-row band under the prompt: icon + figure for model and effort, lines added and removed, context, 5h and
+ * week usage, total tokens, and what else is at work (running sub agents, herdr when detected, with 👥 when other sessions share the folder), the pet at
+ * the far right. Categories sit apart (model | lines | usage | tokens | at work), their figures close. Labels are dim,
+ * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. A thin rule fills the
+ * space before the pet. When `w` is short the figures scroll left as a loop (one cell per `scroll` step, after a short
+ * hold at the start); the pet stays where it is and is driven by `frame` alone.
+ */
+export function readout(d: DeckData, w: number, frame = 0, scroll = 0): Line {
+  const { text, pet, room } = bandParts(d, w, frame)
+  if (room < 1) return clip([pet], w)
+  if (len(text) <= room) {
+    const fill = room - len(text)
+    return [...text, { t: ' ' }, ...(fill >= 2 ? [...rule(fill, undefined), { t: ' ' }] : []), pet]
+  }
+  const cycle = len(text) + SCROLL_GAP
+  const at = Math.max(0, scroll - SCROLL_HOLD) % cycle
+  const loop: Line = [...text, { t: ' '.repeat(SCROLL_GAP) }]
+  const win = [...cells(loop, at, Math.min(at + room, cycle)), ...(at + room > cycle ? cells(loop, 0, at + room - cycle) : [])]
+  return [...win, { t: ' ' }, pet]
+}
+
+const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
+const familyRank = (m: string | undefined): number => {
+  const f = m?.match(/haiku|sonnet|opus|fable/i)?.[0].toLowerCase()
+  return f ? FAMILIES.indexOf(f) : -1
+}
+
+/** True when the advisor's model family ranks below the session model's (haiku < sonnet < opus < fable); unknown never warns. */
+export function advisorWeaker(model: string | undefined, advisor: string | undefined): boolean {
+  const m = familyRank(model), a = familyRank(advisor)
+  return m >= 0 && a >= 0 && a < m
+}
+
+/** True when the figures don't fit in `w` cells, so the band scrolls. */
+export function overflows(d: DeckData, w: number): boolean {
+  const { text, room } = bandParts(d, w, 0)
+  return room >= 1 && len(text) > room
+}
+
+const SCROLL_GAP = 5
+const SCROLL_HOLD = 4
+
+/** The cells `from`..`to` of a line, segments split and styles kept. */
+function cells(l: Line, from: number, to: number): Line {
+  const out: Line = []
+  let pos = 0
+  for (const s of l) {
+    const ch = [...s.t]
+    const lo = Math.max(from, pos), hi = Math.min(to, pos + ch.length)
+    if (hi > lo) out.push({ ...s, t: ch.slice(lo - pos, hi - pos).join('') })
+    pos += ch.length
+  }
+  return out
+}
+
+function bandParts(d: DeckData, w: number, frame: number): { text: Line; pet: Seg; room: number } {
+  const ico = (t: string, c?: string): Seg => ({ t: t + ' ', c: c ?? 'subtle' })
+  const pct = (icon: string, label: string, p: number): Line => {
+    const v = Math.round(p)
+    return [ico(icon), { t: label + ' ', d: true }, { t: `${v}%`, c: level(v), b: v >= 70 }]
+  }
+  const ctx = d.ctx?.percent ?? (d.ctx?.tokens && d.ctx.window ? (100 * d.ctx.tokens) / d.ctx.window : undefined)
+  const five = limitPct(d, /five|5h/i)
+  const week = limitPct(d, /seven|week|7d/i)
+  const total = tokenSplit(d.tokens).total
+  const model: Line = []
+  if (d.model) model.push({ t: d.model, c: 'claude', b: true })
+  if (d.effort) model.push({ t: (model.length ? ' · ' : '') + d.effort, c: 'suggestion' })
+  const peers = d.peers ?? []
+  const agents = (d.agents ?? []).filter(a => a.endedAt === undefined).length
+  // `group`: items of one category sit two cells apart, categories five
+  const items: { key: string; group: number; line: Line | undefined }[] = [
+    { key: 'model', group: 0, line: model.length ? [ico('✦', 'claude'), ...model] : undefined },
+    { key: 'advisor', group: 0, line: d.advisorModel ? [ico('⌕', 'claude'), { t: d.advisorModel, c: 'claude' }, ...(advisorWeaker(d.model, d.advisorModel) ? [{ t: ' ⚠', c: 'warning', b: true }] : [])] : undefined },
+    { key: 'lines', group: 1, line: d.changes && (d.changes.added || d.changes.removed) ? [ico('✎'), { t: `+${d.changes.added}`, c: 'success' }, { t: ' ' }, { t: `−${d.changes.removed}`, c: 'error' }] : undefined },
+    { key: 'ctx', group: 2, line: ctx !== undefined ? pct('◐', 'ctx', ctx) : undefined },
+    { key: '5h', group: 2, line: five !== undefined ? pct('◷', '5h', five) : undefined },
+    { key: 'wk', group: 2, line: week !== undefined ? pct('▦', 'wk', week) : undefined },
+    { key: 'tok', group: 3, line: total > 0 ? [ico('Σ'), { t: fmtTok(total), c: 'subtle' }, { t: ' tok', d: true }] : undefined },
+    { key: 'agents', group: 4, line: agents > 0 ? [ico('⌬', 'claude'), { t: `${agents} agent${agents > 1 ? 's' : ''}`, c: 'claude', b: true }] : undefined },
+    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }, ...(peers.length ? [{ t: ' 👥' }] : [])] : undefined },
+  ]
+  const shown = items.filter(i => i.line)
+  const join = (xs: typeof shown): Line => xs.flatMap((x, i) => (i ? [{ t: x.group === xs[i - 1]!.group ? '  ' : '     ' }, ...x.line!] : x.line!))
+  const pet = petFace(d.running, ctx, frame)
+  return { text: join(shown), pet, room: w - [...pet.t].length - 2 }
 }
 
 export function fmtDur(ms: number): string {
@@ -252,26 +351,7 @@ export function driftOf(i: { ctxPct: number; local: number; turns: number; compa
 
 // ── drawing helpers ───────────────────────────────────────
 
-/** haiku < sonnet < opus < fable, by substring; an unknown name has no rank. */
-export const modelRank = (name?: string): number | undefined => {
-  const i = ['haiku', 'sonnet', 'opus', 'fable'].findIndex(f => (name ?? '').toLowerCase().includes(f))
-  return i < 0 ? undefined : i
-}
-
 export const len = (l: Line) => l.reduce((a, s) => a + [...s.t].length, 0)
-
-/**
- * Text in `w` cells: as is when it fits; else, while a turn runs, a carousel that scrolls one cell every other
- * frame; else cut with `…`. Idle never moves.
- */
-export function marquee(text: string, w: number, frame: number, moving: boolean): string {
-  const ch = [...text]
-  if (ch.length <= w) return text
-  if (!moving || w < 4) return ch.slice(0, Math.max(0, w - 1)).join('') + '…'
-  const loop = [...ch, ' ', ' ', '·', ' ', ' ']
-  const at = (frame >> 1) % loop.length
-  return [...loop.slice(at), ...loop.slice(0, at)].slice(0, w).join('')
-}
 
 function padTo(l: Line, w: number): Line {
   const n = len(l)
@@ -360,163 +440,6 @@ export function flow(items: Line[], w: number, sep?: string): Line[] {
   return rows
 }
 
-/** A sub agent's type as a short tag: 'general-purpose' reads 'general'. */
-export function agentTag(type?: string): string {
-  return type === 'general-purpose' ? 'general' : type ?? ''
-}
-
-/** One sub agent on one row: status, task, then tag · model·effort · tokens (and the clock while running); the task clips first. */
-export function agentRow(a: DeckAgent, w: number, frame: number, running: boolean, now: number, icon?: string): Line {
-  const done = a.endedAt !== undefined
-  const tag = agentTag(a.type)
-  const parts = [tag, a.model ? a.model + (a.effort ? '·' + a.effort : '') : ''].filter(Boolean)
-  const rest: Line = [...parts.flatMap(p => [{ t: ' · ', d: true }, { t: p, d: true }]), { t: ' · ', d: true }, { t: fmtTok(a.tokens), d: true, ...(done ? {} : { b: true }) }]
-  if (!done) rest.push({ t: ' ' + clock(now - a.startedAt), d: true })
-  const st: Seg = done ? { t: '✔', c: 'success' } : running ? { t: SPIN[frame % SPIN.length]!, c: 'claude', b: true } : { t: '○', c: 'subtle' }
-  const pre: Line = icon ? [{ t: icon }, { t: ' ' }] : []
-  const room = Math.max(4, w - 2 - len(pre) - len(rest) - 1)
-  return [st, { t: ' ' }, ...pre, ...clip([{ t: a.task || 'agent', b: true }], room), ...rest]
-}
-
-const MAX_AGENT_ROWS = 4
-const MAX_CREATED_ROWS = 10
-const CHECK: Record<DeckCheck['state'], (spin: string | undefined) => Seg> = {
-  done: () => ({ t: '✔', c: 'success' }),
-  working: spin => ({ t: spin ?? '○', c: 'claude', b: true }),
-  todo: () => ({ t: '○', c: 'subtle' }),
-}
-
-/**
- * The deck as sections: header (no title), session (drift, context, limits, cost, tokens as colours and values),
- * skills, agents (workers and created agents), todo (only with a task list). Colours are theme names only, so
- * light and dark themes both read; nothing moves unless a turn runs. `w` is the text width inside the pane.
- */
-export function deck(d: DeckData, w: number, frame: number, now: number): Section[] {
-  const out: Section[] = []
-  const sec = (id: string, title: string, tone: string, body: Line[], live = false, meta?: string) => out.push({ id, title, meta, tone, body: body.map(l => clip(l, w)), live: live && d.running })
-  const narrow = w < 40
-  const spinner = d.running ? SPIN[frame % SPIN.length]! : undefined
-
-  // task: the title, the stats, the branch, then a rounded box with model + effort, the mode bars, calm included (two columns when they fit)
-  const centre = (l: Line): Line => { const p = (w - len(l)) >> 1; return p > 0 ? [{ t: ' '.repeat(p) }, ...l] : l }
-  const ph = d.phase ?? { kind: 'idle' as const }
-  const goal: Line = d.title
-    ? [d.running ? { t: '◎ ', c: 'claude', b: true } : { t: '✔ ', c: 'success' }, { t: marquee(d.title, w - 2, frame, d.running), b: true }]
-    : d.taskAt !== undefined ? [{ t: 'naming task…', d: true }]
-    : [{ t: 'your next prompt becomes the task', d: true }]
-  const modelRow: Line = []
-  if (d.model) modelRow.push({ t: ` ${d.model} `, bg: 'claude', b: true })
-  if (d.effort) {
-    const n = EFFORT[d.effort]
-    if (modelRow.length) modelRow.push({ t: ' ' })
-    modelRow.push(...(n ? [{ t: '▰'.repeat(n), c: 'suggestion' }, { t: '▱'.repeat(4 - n), c: 'subtle' }, { t: ' ' + d.effort, c: 'suggestion', b: true }] : [{ t: d.effort, c: 'suggestion', b: true }]))
-  }
-  // a stored choice as a bar like effort's: filled cells grow with the level, then its name
-  const choice = <T extends string>(label: string, all: readonly T[], cur: T): Line => {
-    const n = all.indexOf(cur)
-    return [{ t: label + ' ', d: true }, { t: '▰'.repeat(n), c: 'success' }, { t: '▱'.repeat(all.length - 1 - n), c: 'subtle' }, { t: ' ' + cur, c: 'success', b: true }]
-  }
-  const modes: Line[] = []
-  if (d.lean) modes.push(choice('lean', ['off', 'lite', 'full'], d.lean))
-  if (d.testing) modes.push(choice('testing', ['off', 'light', 'thorough'], d.testing))
-  if (d.advisorModel) {
-    const name = d.advisorModel.replace(/^claude-/, '').replace(/-\d{8}$/, '')
-    const a = modelRank(d.advisorModel), m = modelRank(d.model)
-    const chip: Line = [{ t: 'advisor ', d: true }, { t: name, b: true }]
-    if (a !== undefined && m !== undefined && a < m) chip.push({ t: narrow ? ' ⚠' : ' ⚠ weaker', c: 'warning', b: true })
-    modes.push(chip)
-  }
-  if (d.calm) modes.push(choice('calm', ['off', 'on'], d.calm))
-  // rows exactly `iw` wide: model + effort, a rule, the modes in two columns when they fit (else one)
-  const iw = narrow ? w : w - 6
-  const mid = (l: Line): Line => { const c = clip(l, iw); const p = (iw - len(c)) >> 1; return padTo([{ t: ' '.repeat(p) }, ...c], iw) }
-  const colW = (c: number, n: number) => Math.max(0, ...modes.filter((_, i) => i % n === c).map(len))
-  const cols = modes.length > 1 && colW(0, 2) + 2 + colW(1, 2) <= iw ? 2 : 1
-  const col1 = colW(0, cols), col2 = cols === 2 ? colW(1, 2) : 0
-  const gridPad = ' '.repeat(Math.max(0, (iw - (col1 + (col2 ? 2 + col2 : 0))) >> 1))
-  const inner: Line[] = []
-  if (modelRow.length) inner.push(mid(modelRow))
-  if (modelRow.length && modes.length && !narrow) inner.push([{ t: '─'.repeat(iw), c: 'subtle' }])
-  for (let i = 0; i < modes.length; i += cols) {
-    const row = modes.slice(i, i + cols)
-    inner.push(padTo([{ t: gridPad }, ...(row.length > 1 ? [...padTo(row[0]!, col1), { t: '  ' }, ...row[1]!] : row[0]!)], iw))
-  }
-  const box: Line[] = narrow || !inner.length ? inner
-    : [[{ t: ' ╭' + '─'.repeat(iw + 2) + '╮', c: 'subtle' }], ...inner.map(l => [{ t: ' │ ', c: 'subtle' }, ...l, { t: ' │', c: 'subtle' }]), [{ t: ' ╰' + '─'.repeat(iw + 2) + '╯', c: 'subtle' }]]
-  const items: Line[] = []
-  if (d.taskAt !== undefined) items.push([{ t: fmtDur(now - d.taskAt) }])
-  items.push([{ t: String(d.turns), b: true }, { t: d.turns === 1 ? ' turn' : ' turns', d: true }])
-  if (d.changes && d.changes.files > 0) items.push([{ t: String(d.changes.files), b: true }, { t: d.changes.files === 1 ? ' file ' : ' files ', d: true }, { t: `+${d.changes.added}`, c: 'success' }, { t: ' ' }, { t: `−${d.changes.removed}`, c: 'error' }])
-  if (d.touched?.length) {
-    const edited = d.touched.filter(t => t.edited).length
-    items.push([{ t: '✎ ', c: 'claude' }, { t: String(edited), b: true }, { t: ' edited', d: true }, ...(d.touched.length - edited ? [{ t: ` ${d.touched.length - edited} read`, d: true }] : [])])
-  }
-  sec('head', '▣ TASK', 'claude', [centre(goal), ...flow(items, w).map(centre), ...(d.branch ? [centre([{ t: `⎇ ${d.branch}`, d: true }])] : []), ...box], ph.kind !== 'idle')
-
-  // session: drift, context, limits, cost and tokens
-  sec('session', '◷ SESSION', zone(d.drift.score), sessionRows(d, w, now))
-
-  // skills: the one running, a suggestion, then the last used
-  {
-    const sk = d.skills ?? []
-    const newest = sk.at(-1)
-    const running = !!newest && d.running && newest.at >= (d.skillsSince ?? Infinity)
-    const rows: Line[] = []
-    if (running) rows.push([{ t: '▸ ', c: 'claude' }, { t: newest!.name, c: 'claude', b: true }])
-    for (const sug of suggestSkills(d, now)) rows.push(sug.auto
-      ? [{ t: '⚡ ', c: 'success' }, { t: sug.name, c: 'success', b: true }, { t: ' · auto · ' + sug.why, d: true }]
-      : [{ t: '→ ', c: 'suggestion' }, { t: sug.name, c: 'suggestion', b: true }, { t: ' · ' + sug.why, d: true }])
-    for (const s of sk.slice(0, running ? -1 : undefined).slice(-3).reverse()) rows.push([{ t: `${s.name} · ${fmtDur(Math.max(0, now - s.at))}`, d: true }])
-    if (rows.length) sec('skills', '✦ SKILLS', running ? 'claude' : 'suggestion', rows)
-  }
-
-  // agents: the workers (only while the session has sub agents), then the project's created agents
-  const ag = d.agents ?? []
-  const cards = d.projectAgents ?? []
-  if (ag.length || cards.length) {
-    const running = ag.filter(a => a.endedAt === undefined)
-    const ended = ag.filter(a => a.endedAt !== undefined).reverse()
-    const shownEnded = ended.slice(0, MAX_AGENT_ROWS)
-    const rows: Line[] = [...running, ...shownEnded].map(a => agentRow(a, w, frame, d.running, now, cards.find(c => c.name === a.type)?.icon))
-    const total = d.delegated ?? ag.reduce((n, a) => n + a.tokens, 0)
-    if (ended.length > shownEnded.length) rows.push([{ t: `+${ended.length - shownEnded.length} more · ${fmtTok(Math.max(0, total - running.reduce((n, a) => n + a.tokens, 0) - shownEnded.reduce((n, a) => n + a.tokens, 0)))}`, d: true }])
-    if (cards.length) rows.push([{ t: 'created', d: true }], ...createdRows(cards, ag, w, MAX_CREATED_ROWS))
-    const meta = [running.length ? `${running.length} running` : '', ag.length ? `${fmtTok(total)} total` : '', cards.length ? `${cards.length} created` : ''].filter(Boolean).join(' · ')
-    sec('agents', '⌁ AGENTS', 'claude', rows, running.length > 0, meta)
-  }
-
-  // todo: Claude's own task list, while it has one
-  const td = d.todos ?? []
-  if (td.length) {
-    const done = td.filter(t => t.state === 'done').length
-    const shown = td.length > 8 ? [...td.filter(t => t.state !== 'done'), ...td.filter(t => t.state === 'done')].slice(0, 8) : td
-    const rows: Line[] = shown.map(t => [CHECK[t.state](spinner), { t: ' ' }, t.state === 'todo' ? { t: t.text, d: true } : t.state === 'done' ? { t: t.text, d: true } : { t: t.text, b: true }])
-    if (td.length > shown.length) rows.push([{ t: `+${td.length - shown.length} more`, d: true }])
-    sec('todo', '☰ TODO', done === td.length ? 'success' : 'claude', rows, td.some(t => t.state === 'working'), `${done} of ${td.length}`)
-  }
-
-
-  return out
-}
-
-/**
- * The title-tab layout: per section a tab filled in its tone, its meta dim after it, then a rule (a light sweeps it
- * only where work is flowing, and only while a turn runs), then its body indented one column. No side borders.
- */
-const TITLE_TONE: Record<string, string> = { claude: 'claude', success: 'success', warning: 'warning', error: 'error', suggestion: 'suggestion', subtle: 'subtle' }
-export function layout(secs: Section[], w: number, frame: number, running: boolean): Line[] {
-  const out: Line[] = []
-  secs.forEach((sec, k) => {
-    if (sec.title) {
-      const [, ico = '', name = sec.title] = /^(\S+) (.*)$/.exec(sec.title) ?? []
-      const head: Line = [{ t: ` ${ico} ${name.toLowerCase()} `, bg: TITLE_TONE[sec.tone], b: true }, ...(sec.meta ? [{ t: ' ' + sec.meta, d: true }] : []), { t: ' ' }]
-      out.push([...head, ...rule(Math.max(4, w - len(head)), running && sec.live ? frame * 2 - k * 9 : undefined)])
-    }
-    for (const l of sec.body) out.push([{ t: ' ' }, ...l])
-    out.push([])
-  })
-  return out.map(l => clip(l, w))
-}
 
 // ── sub agents ────────────────────────────────────────────
 
@@ -574,121 +497,9 @@ export function verdict(c: { seq: string; whole: number; edits: number; tests?: 
   return { result: 'ok', text: 'done' }
 }
 
-export const PANE_FRAME_MS = 120
-
-// ── pipeline: you → model → tools, drawn in the pane's free rows ──
-
 /** A new `git commit` anywhere in a command, not an amend. */
 export const COMMIT_RE = /\bgit\s+commit\b(?![^\n;&|]*--amend)/
 export const TEST_RE = /\b(make (test|check)|npm (run )?test|pnpm test|yarn test|bun test|cargo test|pytest|go test|claude plugin test)\b/
-
-/** What the session is doing: the model writing, a tool running, a dialog waiting on the person, or nothing. */
-export type Phase = { kind: 'thinking' } | { kind: 'tool'; verb: string; target: string } | { kind: 'waiting' } | { kind: 'idle' }
-
-const GLYPH: Record<string, string> = { reading: '≡', editing: '✎', searching: '⌕', running: '>_', testing: '✔' }
-
-/** The verb and target a tool call shows while it runs, from its name and input. */
-export function toolPhase(tool: string, input: Record<string, unknown>): Phase {
-  const base = (p: unknown) => String(p ?? '').split('/').slice(-2).join('/')
-  if (tool === 'Read') return { kind: 'tool', verb: 'reading', target: base(input.file_path) }
-  if (tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit') return { kind: 'tool', verb: 'editing', target: base(input.file_path ?? input.notebook_path) }
-  if (tool === 'Grep' || tool === 'Glob') return { kind: 'tool', verb: 'searching', target: String(input.pattern ?? '') }
-  if (tool === 'Bash') {
-    const cmd = String(input.command ?? '')
-    const m = TEST_RE.exec(cmd)
-    return m ? { kind: 'tool', verb: 'testing', target: m[0] } : { kind: 'tool', verb: 'running', target: cmd.split('\n')[0]! }
-  }
-  return { kind: 'tool', verb: 'using', target: tool.replace(/^mcp__/, '').replace(/__/g, ' ') }
-}
-
-/** The pipeline's height in rows. */
-export const PIPE_ROWS = 1
-const PIPE_W = 24
-const EFFORT: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 4 }
-const PHASE_TONE = { thinking: 'claude', tool: 'suggestion', waiting: 'warning', idle: 'subtle' } as const
-
-/**
- * One centred pill in the phase's colour (inverse): thinking has a spinner, the model and the turn's tokens; a tool its
- * glyph, verb and target; waiting a blinking `?`. Idle is a dim, still `○ idle`: it reads no frame. None when it does not fit.
- */
-export function pipeline(p: Phase, frame: number, w: number, rows: number, turnTok = 0): Line[] {
-  if (rows < PIPE_ROWS || w < PIPE_W) return []
-  const tone = PHASE_TONE[p.kind]
-  const pill = (t: string): Seg => ({ t: ` ${t} `, bg: tone, b: true })
-  const seg: Seg =
-    p.kind === 'idle' ? { t: ' ○ idle ', c: 'subtle', d: true }
-    : p.kind === 'thinking' ? pill(`${SPIN[frame % SPIN.length]} model · thinking${turnTok > 0 ? ' ' + fmtTok(turnTok) : ''}`)
-    : p.kind === 'waiting' ? pill(`${(frame >> 2) % 2 ? ' ' : '?'} waiting on you`)
-    : pill(`${GLYPH[p.verb] ?? '·'} ${p.verb} ${marquee(p.target, Math.max(4, w - 6 - p.verb.length - 3), frame, true)}`)
-  const c = clip([seg], w)
-  const pad = (w - len(c)) >> 1
-  return [pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c]
-}
-
-/** The tool-mix strip's height in rows, and how long the knowledge segment stays lit. */
-export const KNOW_ROWS = 2
-export const KNOW_LIT_MS = 2000
-
-export type MixKind = keyof Mix
-const MIX_KINDS: MixKind[] = ['find', 'read', 'edit', 'run', 'test', 'know']
-const MIX_GLYPH: Record<MixKind, string> = { find: '⌕', read: '≡', edit: '✎', run: '›', test: '✔', know: '↯' }
-const MIX_TONE: Record<MixKind, string> = { find: 'subtle', read: 'subtle', edit: 'warning', run: 'claude', test: 'success', know: 'suggestion' }
-
-/** The counting kind of a main-loop tool call: knowledge touches count as know, not read; other tools none. */
-export function kindOf(tool: string, input: Record<string, unknown>): MixKind | undefined {
-  if (knowOp(tool, input)) return 'know'
-  if (tool === 'Read') return 'read'
-  if (tool === 'Grep' || tool === 'Glob') return 'find'
-  if (tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit') return 'edit'
-  if (tool === 'Bash') return TEST_RE.test(String(input.command ?? '')) ? 'test' : 'run'
-  return undefined
-}
-
-/** Cell counts per kind summing to exactly `width`, largest remainder, at least 1 for each nonzero kind. */
-export function mixCells(mix: Mix, width: number): Partial<Record<MixKind, number>> {
-  const kinds = MIX_KINDS.filter(k => mix[k] > 0)
-  const total = kinds.reduce((n, k) => n + mix[k], 0)
-  const out: Partial<Record<MixKind, number>> = {}
-  if (!total) return out
-  const exact = (k: MixKind) => (mix[k] * width) / total
-  let sum = 0
-  for (const k of kinds) { out[k] = Math.max(1, Math.floor(exact(k))); sum += out[k]! }
-  while (sum < width) { const k = kinds.reduce((a, b) => (exact(b) - out[b]! > exact(a) - out[a]! ? b : a)); out[k]!++; sum++ }
-  while (sum > width) { const k = kinds.filter(x => out[x]! > 1).reduce((a, b) => (out[b]! - exact(b) > out[a]! - exact(a) ? b : a)); out[k]!--; sum-- }
-  return out
-}
-
-/**
- * Two rows, centred, under the pipeline: this session's tool calls split by kind as a bar (find, read, edit, run, test,
- * know; the know segment bold, lit for 2000 ms after a knowledge read or write) and ` ↯NN%` its know share; under it one
- * legend row (glyph and word per kind in use, in its tone), and ` ⚠N` when entries are stale. Empty: a dim `▱` row and `≡ know`.
- * None when it does not fit.
- */
-export type KnowView = { mix?: Mix; stats?: KnowStats; op?: 'read' | 'write'; at?: number }
-export function knowStrip(k: KnowView, now: number, w: number, rows: number): Line[] {
-  if (rows < KNOW_ROWS || w < PIPE_W) return []
-  const bw = Math.min(w - 4, 30)
-  const centre = (l: Line): Line => { const c = clip(l, w); const pad = (w - len(c)) >> 1; return pad > 0 ? [{ t: ' '.repeat(pad) }, ...c] : c }
-  const mix = k.mix ?? ZERO_MIX
-  const total = MIX_KINDS.reduce((n, x) => n + mix[x], 0)
-  if (!total) return [centre([{ t: '▱'.repeat(bw), d: true }]), centre([{ t: '≡ know', d: true }])]
-  const cells = mixCells(mix, bw)
-  const lit = k.op && k.at !== undefined && now - k.at < KNOW_LIT_MS ? k.op : undefined
-  const bar: Line = []
-  const legend: Line = []
-  for (const kind of MIX_KINDS) {
-    const n = cells[kind]
-    if (!n) continue
-    const isKnow = kind === 'know'
-    const dim = kind === 'read' ? { d: true } : {}
-    bar.push({ t: '▰'.repeat(n), c: MIX_TONE[kind], ...dim, ...(isKnow ? { b: true } : {}), ...(isKnow && lit ? { bg: lit === 'read' ? 'suggestion' : 'warning' } : {}) })
-    legend.push({ t: (legend.length ? ' ' : '') + MIX_GLYPH[kind] + kind, c: MIX_TONE[kind], ...dim })
-  }
-  const knowPct = Math.round((mix.know * 100) / total)
-  bar.push({ t: ` ↯${mix.know > 0 && knowPct === 0 ? '<1' : knowPct}%`, c: 'suggestion', b: true })
-  if ((k.stats?.stale ?? 0) > 0) legend.push({ t: ` ⚠${k.stats!.stale}`, c: 'warning' })
-  return [centre(bar), centre(legend)]
-}
 
 /** A display title: trimmed, at most 5 words and 40 characters; undefined when empty. */
 export const titleOf = (v: string | undefined): string | undefined => v?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 40).trim() || undefined
@@ -712,19 +523,6 @@ export function anchorTask<S extends { task?: string; taskAt?: number; taskTerms
   return name ? { ...s, title: name } : s
 }
 
-/**
- * The pane's free rows, exactly `free` of them: blank filler on top, then the pipeline and the knowledge strip.
- * Too few rows drops the strip first, then the pipeline.
- */
-export function bottomStack(parts: { pipe: Line[]; strip: Line[] }, free: number): Line[] {
-  if (free <= 0) return []
-  let { pipe, strip } = parts
-  if (pipe.length + strip.length > free) strip = []
-  if (pipe.length + strip.length > free) pipe = []
-  const body = [...pipe, ...strip]
-  return [...Array.from({ length: free - body.length }, (): Line => []), ...body]
-}
-
 /** Whether the deck opens: on unless stored off for the project. */
 export function isDeckOn(stored: unknown): boolean {
   return stored !== false
@@ -739,16 +537,4 @@ export function migrateNotes(m: { moved: boolean; reason?: string; kept: string[
   if (m.moved && m.kept.length) out.push(`kept ${m.kept.join(', ')}`)
   if (m.ignored) out.push('knowledge is git-ignored here: un-ignore .claude/helm/knowledge')
   return out
-}
-
-/** Whether a tool call reads or writes the knowledge store (or the glossary), from its name and input. */
-export function knowOp(tool: string, input: Record<string, unknown>): 'read' | 'write' | undefined {
-  if (tool === 'Read') { const p = String(input.file_path ?? ''); return p.includes('.claude/helm/knowledge/') || /(^|\/)GLOSSARY\.md$/.test(p) ? 'read' : undefined }
-  if (tool === 'Bash') {
-    const c = String(input.command ?? '')
-    return /\b(cat|head|tail|less|bat|sed|awk|grep|rg)\b/.test(c) && /(\.claude\/helm\/knowledge\/|(^|[\s\/])GLOSSARY\.md)/.test(c) ? 'read' : undefined
-  }
-  if (tool !== 'mcp__helm__knowledge') return undefined
-  const a = String(input.action ?? '')
-  return (KNOW_READ as readonly string[]).includes(a) ? 'read' : (KNOW_WRITE as readonly string[]).includes(a) ? 'write' : undefined
 }

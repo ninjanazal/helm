@@ -77,8 +77,10 @@ declare module 'claude-code' {
     'helm': {
       /** The deck pane's figures. */
       deck: Shaped<DeckState>
-      /** The deck's animation frame; advances only while a turn runs. */
+      /** The pet's animation frame: advances every 250 ms while a turn runs, every 1.5 s when idle. */
       deckFrame: number
+      /** The carousel step: advances every 250 ms while the band overflows. */
+      deckScroll: number
     }
   }
 }

@@ -30,7 +30,7 @@ const RULES = [
 export function calmText(level: Level): string | undefined {
   if (level === 'off') return undefined
   return ['# Calm mode', ...RULES.map(r => `- ${r}`),
-    'Off: "stop calm" or /helm:calm off.'].join('\n')
+    'Off: "stop calm" (mode tool).'].join('\n')
 }
 
 const storeKey = 'calm'
@@ -44,7 +44,7 @@ export async function readLevel($: EngineInterface): Promise<Level> {
   try { return asLevel(await $.store.get(storeKey)) ?? DEFAULT_LEVEL } catch { return DEFAULT_LEVEL }
 }
 
-/** The /helm:calm action: report, or set the stored level. */
+/** The calm mode action: report, or set the stored level. */
 export async function calmSet($: EngineInterface, arg: unknown): Promise<string> {
   const want = asLevel(arg)
   const cur = await readLevel($)

@@ -1,4 +1,4 @@
-import { helmIsOn, deckCleared, deckData, deckMeasure, deckMigrated, deckOpen, deckPrompt, deckStart, deckStep, deckTool, deckToolStart, deckTurnDone, registerDeck } from './deck'
+import { helmIsOn, liveSync, deckData, deckMeasure, deckMigrated, deckPrompt, deckStart, deckStep, deckTool, deckTurnDone, registerDeck } from './deck'
 import type { Register } from 'claude-code'
 import { leanText, readLevel, LEAN_ID } from './lean'
 import { calmText, readLevel as readCalm, CALM_ID } from './calm'
@@ -10,9 +10,11 @@ import { autoSkillText } from './autoskill'
 import { suggestSkills, type DeckData } from './deck-core'
 import { handleHelmTool, registerHelmTools, toolArgs } from './tools'
 import { engineMigrateIo, migrateToHelm } from './migrate'
+import { liveAfterBash, liveContext, liveEnd, liveGuard } from './live'
 import { projectRoot } from './root'
+import { HERDR_ID, herdrSection } from './herdr'
 
-const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, TESTING_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID])
+const HELM_SECTIONS = new Set([LEAN_ID, CALM_ID, TESTING_ID, PIPELINE_ID, KNOWLEDGE_ID, TABLES_ID, HERDR_ID])
 
 export const FALLBACK_HEADER = 'helm standing instructions (prompt.compose was skipped):'
 
@@ -33,6 +35,7 @@ export async function helmSections($: Ctx): Promise<{ id: string; text: string }
     [PIPELINE_ID, () => pipelineSection($)],
     [KNOWLEDGE_ID, () => knowledgeSection($)],
     [TABLES_ID, () => tablesSection($)],
+    [HERDR_ID, () => herdrSection($)],
   ]
   const texts = await Promise.all(table.map(([, run]) => safe(run)))
   return table.map(([id], i) => ({ id, text: texts[i] ?? '' })).filter(s => s.text)
@@ -77,7 +80,8 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     const r = await next(e)
     await knowledgeSessionEnd($).catch(() => {})
-    if (e.reason === 'clear') { fallback.sentAtCompactions = undefined; deckCleared($) }
+    await liveEnd($)
+    if (e.reason === 'clear') fallback.sentAtCompactions = undefined
     return r
   }).catch(($, e, next) => next(e))
 
@@ -90,7 +94,6 @@ export const register: Register = (on, options) => {
     await registerHelmTools($).catch(() => {})
     await knowledgeSessionStart($).catch(() => {})
     const r = await next(e)
-    deckOpen($)
     void refreshKnowledgeGraph($).catch(() => {})
     return r
   }).catch(($, e, next) => next(e))
@@ -111,9 +114,12 @@ export const register: Register = (on, options) => {
     try {
       const session = (e as { sessionId?: string }).sessionId ?? (await $.session.cwd().catch(() => 'default')) ?? 'default'
       if (helmIsOn()) {
+        await liveSync($)
         const d = await deckData($)
         const text = await fallbackText($, d)
         if (text) parts.push(text)
+        const peers = await liveContext($)
+        if (peers) parts.push(peers)
         const hint = autoSkillText(suggestSkills(d, Date.now()), session)
         if (hint) parts.push(hint)
       }
@@ -131,16 +137,20 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     if (e.tool.startsWith('mcp__helm__')) {
       const know = e.tool === 'mcp__helm__knowledge'
-      if (know) try { deckToolStart(e) } catch { /* display only */ }
       const mine = await handleHelmTool($, e.tool, toolArgs(e))
       if (mine !== undefined) {
         if (know) try { await deckTool($, e, mine as never) } catch { /* display only */ }
         return mine as never
       }
     }
-    deckToolStart(e)
+    if (helmIsOn()) {
+      const a = e as unknown as Record<string, unknown>
+      const denied = await liveGuard($, e.tool, (a.input ?? a) as Record<string, unknown>)
+      if (denied) return { deny: denied } as never
+    }
     const res = await next(e)
     await deckTool($, e, res)
+    if (e.tool === 'Bash' && helmIsOn()) await liveAfterBash($)
     if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'NotebookEdit') scheduleRefresh($)
     return res
   }).catch(($, e, next) => next(e))

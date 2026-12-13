@@ -419,7 +419,7 @@ test('knowledge: spec -> specs -> unspec round trip', async () => {
   await knowledgeSet($, { action: 'spec', text: 'be FAST' })
   expect(await knowledgeSet($, { action: 'specs' })).toBe('○ 1. Be fast')
   expect(await knowledgeSet($, { action: 'unspec', n: 1 })).toBe('removed: Be fast')
-  expect(await knowledgeSet($, { action: 'specs' })).toBe('no specs · add with /helm:specs <text>')
+  expect(await knowledgeSet($, { action: 'specs' })).toBe('no specs · add with the knowledge spec action')
 })
 test('knowledge: doc spec writes specs/<slug>.md, unspec deletes it; bad names safe', async () => {
   const files: Record<string, string> = {}; const $ = fake(files)

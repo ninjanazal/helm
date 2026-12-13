@@ -3,7 +3,10 @@ import { LEAN_ID } from './lean'
 import { CALM_ID } from './calm'
 import { TESTING_ID } from './testing'
 import { PIPELINE_ID } from './pipeline'
+import { HERDR_ID } from './herdr'
 import { helmIsOn } from './deck'
+import { resetLive } from './live'
+import { resetRoot } from './root'
 import { FALLBACK_HEADER, helmSections, resetPromptFallback } from './register'
 
 // Every helm section reads through engine calls it already catches, so a failing engine call can not make a
@@ -130,4 +133,37 @@ test('prompt.submit fallback: waits for a completed turn', async ($, on) => {
   expect(await hasFallback($)).toBe(false)
   await turn($)
   expect(await hasFallback($)).toBe(true)
+})
+
+// tool.call: a peer that owns a file denies our Edit through the engine, and nothing else.
+test('tool.call: an Edit of a file a working peer owns is denied and never reaches the tool; a Read goes through', async ($, on) => {
+  resetLive()
+  resetRoot()
+  const peer = { zzz: { root: '/proj', at: 1, title: 'Build lib', state: 'working', since: 0, waitingOn: [], wants: [], signals: {}, grants: {}, touched: [{ path: 'a.ts', at: 0, edited: true }] } }
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: JSON.stringify(e).includes('HERDR_ENV') ? '1' : JSON.stringify(e).includes('--git-common-dir') ? '/proj/.git' : '/proj' } }) as never)
+  on('fs.read', () => ({ value: JSON.stringify(peer) }) as never)
+  on('fs.write', () => ({ value: undefined }) as never)
+  on('clock.now', () => ({ value: 1 }) as never)
+  const reached: string[] = []
+  on('tool.call', (_, e) => { reached.push((e as { tool: string }).tool); return { result: 'ok' } as never })
+  const denied = await $.tool.call({ tool: 'Edit', file_path: '/proj/a.ts' } as never) as { deny?: string }
+  expect(denied.deny).toContain('Build lib is editing a.ts')
+  expect(reached).toEqual([])
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.ts' } as never)
+  expect(reached).toEqual(['Read'])
+})
+
+test('prompt.compose: the herdr pointer is in the prompt only when HERDR_ENV is 1', async ($, on) => {
+  let env = ''
+  on('prompt.compose', (_, e) => ({ sections: (e as { sections: unknown[] }).sections }) as never)
+  on('session.cwd', () => ({ value: '/proj' }) as never)
+  on('fs.read', () => { throw new Error('boom') })
+  on('store.get', () => ({ value: undefined }) as never)
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: JSON.stringify(e).includes('HERDR_ENV') ? env : '' } }) as never)
+  const sections = async () => ((await $.prompt.compose({ promptModel: 'opus-5-5', outputStyle: null, tools: [], traits: [], surfaces: [], sections: [] } as never)) as { sections: { id: string; text: string }[] }).sections
+  expect((await sections()).map(s => s.id)).not.toContain(HERDR_ID)
+  env = '1\n'
+  const s = (await sections()).find(x => x.id === HERDR_ID)
+  expect(s?.text).toContain('herdr --skill')
 })

@@ -34,7 +34,7 @@ export function leanText(level: Level): string | undefined {
   if (level === 'off') return undefined
   const rules = level === 'lite' ? RULES.slice(0, 3) : RULES
   return ['# Lean mode', ...rules.map(r => `- ${r}`),
-    'Off: "stop lean", "normal mode" or /helm:lean off.'].join('\n')
+    'Off: "stop lean" or "normal mode" (mode tool).'].join('\n')
 }
 
 const storeKey = 'lean'
@@ -48,7 +48,7 @@ export async function readLevel($: EngineInterface): Promise<Level> {
   try { return asLevel(await $.store.get(storeKey)) ?? DEFAULT_LEVEL } catch { return DEFAULT_LEVEL }
 }
 
-/** The /helm:lean action: report, or set the stored level. */
+/** The lean mode action: report, or set the stored level. */
 export async function leanSet($: EngineInterface, arg: unknown): Promise<string> {
   const want = asLevel(arg)
   const cur = await readLevel($)

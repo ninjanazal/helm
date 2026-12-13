@@ -25,7 +25,7 @@ test('calm: off has no text, on fits 700 bytes', () => {
   const t = calmText('on')!
   expect(new TextEncoder().encode(t).length).toBeLessThanOrEqual(700)
   expect(t.startsWith('# Calm mode')).toBe(true)
-  expect(t).toContain('/helm:calm off')
+  expect(t).toContain('(mode tool)')
   expect(t).toContain('stop calm')
 })
 
