@@ -29,8 +29,8 @@ echo '{"is_error":false,"num_turns":3,"duration_ms":1500,"total_cost_usd":0.01,"
 STUB
 chmod +x "$T/claude"
 export STUB_LOG=$T/calls; : > "$STUB_LOG"
-DRY=1 CLAUDE=$T/nope sh "$B/run.sh" > "$T/dry.txt" 2>&1 && grep -q 'nothing is run' "$T/dry.txt" && [ "$(grep -c 'run [0-9]/3' "$T/dry.txt")" -eq 48 ] \
-  && ok 'DRY lists 8 tasks x 2 arms x 3 runs and calls nothing' || bad 'DRY lists 8 tasks x 2 arms x 3 runs and calls nothing'
+DRY=1 RUNS=3 CLAUDE=$T/nope sh "$B/run.sh" > "$T/dry.txt" 2>&1 && grep -q 'nothing is run' "$T/dry.txt" && [ "$(grep -c 'run [0-9]/3' "$T/dry.txt")" -eq 60 ] \
+  && ok 'DRY lists 10 tasks x 2 arms x 3 runs and calls nothing' || bad 'DRY lists 10 tasks x 2 arms x 3 runs and calls nothing'
 CLAUDE=$T/claude RESULTS=$T/r.jsonl TASKS=fix-truncate RUNS=2 sh "$B/run.sh" >/dev/null 2>&1
 [ "$(wc -l < "$T/r.jsonl")" -eq 4 ] && [ "$(jq -s 'map(select(.pass == false)) | length' "$T/r.jsonl")" -eq 4 ] && ok 'runner: 4 rows (stub changes nothing, so every check fails)' || bad 'runner: 4 rows'
 [ "$(grep -c -- '--plugin-dir' "$T/calls")" -eq 2 ] && [ "$(grep -vc -- '--plugin-dir' "$T/calls")" -eq 2 ] && ok 'runner: --plugin-dir only in the helm arm' || bad 'runner: --plugin-dir only in the helm arm'

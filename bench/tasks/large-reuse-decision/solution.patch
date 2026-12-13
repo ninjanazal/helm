@@ -1,0 +1,21 @@
+diff --git a/src/shipping/rates.sh b/src/shipping/rates.sh
+index 9b3bb93..43adbb7 100644
+--- a/src/shipping/rates.sh
++++ b/src/shipping/rates.sh
+@@ -12,3 +12,6 @@ shipping_quote() {
+     printf '%s' $(( SHIP_BASE_CENTS + extra_kg * SHIP_EXTRA_CENTS ))
+   fi
+ }
++
++# shipping_refund <grams>: cents refunded for a returned parcel: the quote minus the base price.
++shipping_refund() { printf '%s' $(( $(shipping_quote "$1") - SHIP_BASE_CENTS )); }
+diff --git a/tests/shipping_test.sh b/tests/shipping_test.sh
+index bc4d8ea..a8378b8 100644
+--- a/tests/shipping_test.sh
++++ b/tests/shipping_test.sh
+@@ -4,4 +4,5 @@ assert_eq check-empty 1 "$(shipping_validate_check '' && echo 0 || echo 1)"
+ assert_eq label 'shipping export' "$(shipping_export_label)"
+ assert_eq quote-base 500 "$(shipping_quote 12000)"
+ assert_eq quote-heavy 530 "$(shipping_quote 21000)"
++assert_eq refund 30 "$(shipping_refund 21000)"
+ finish

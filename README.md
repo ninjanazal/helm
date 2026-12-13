@@ -104,7 +104,7 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 Does helm pay off? `make bench` runs a fixed task suite with headless `claude -p`, once with helm and once without, and compares the two.
 
 ```
-make bench                              # all tasks, 3 runs per arm: 8 tasks x 2 arms x 3 = 48 paid claude calls
+make bench                              # all tasks, 3 runs per arm: 10 tasks x 2 arms x 3 = 60 paid claude calls
 make bench TASKS=fix-truncate RUNS=1    # one task, one run per arm
 make bench DRY=1                        # list task x arm x run, call nothing, spend nothing
 make bench REPORT=1                     # only print the table from bench/results.jsonl
@@ -114,6 +114,7 @@ sh bench/test.sh                        # free self-test: every check fails on t
 ```
 
 - **Tasks** (`bench/tasks/*`): a bug fix, a small feature, a refactor and a find-and-explain, all on `bench/fixture/` (a small POSIX sh library, `sh test.sh`). Each has `prompt.md`, a `check.sh` (exit 0 = pass) and a `solution.patch`.
+- **Memory and graph tasks:** `large-find-callers` (find every caller of a function) and `large-reuse-decision` (the answer sits only in a seeded `.claude/helm/knowledge/decisions.md`, copied from the task's `seed/` dir into both arms). The helm arm may call `mcp__helm__knowledge` and `mcp__helm__table`; baseline cannot, so these tasks show whether helm's memory pays back.
 - **Large fixture:** the `large-*` tasks run on `bench/fixture-large/` (about 120 files; `sh bench/gen-large.sh` regenerates it). The report groups by model and fixture.
 - **Isolation:** each run gets a fresh copy of the fixture in a temp dir. Both arms use the same flags and enable mattpocock-skills (helm's dependency); only the helm arm adds `--plugin-dir`. `--setting-sources project`, `--strict-mcp-config` and `--no-session-persistence` keep your user settings, plugins, MCP servers and sessions out of the runs.
 - **Results:** one JSONL row per run in `bench/results.jsonl` (date, sha, model, task, arm, run, pass, token counts, `cost_usd`, `duration_ms`, turns). Rows from a dirty tree get a `-dirty` sha. The file is yours to commit or not; `bench/results.sample.jsonl` holds invented numbers that only demo the report.

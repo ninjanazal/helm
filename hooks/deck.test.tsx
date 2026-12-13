@@ -400,42 +400,56 @@ test('applyJudge: the verdict lands in the state driftOf reads; no reply and a r
   expect(applyJudge(base({ taskAt: 8 }), { verdict: 'fresh', why: 'x' }, 7, 4, 100).judge).toBe(undefined)
 })
 
-/** The band's text without the pet (last) and the fill rule before it. */
-const row = (d: DeckData, w = 100) => readout(d, w).slice(0, -1).map(x => x.t).join('').replace(/ ─+ $/, '').replace(/ $/, '')
-const petOf = (d: DeckData, w = 100, frame = 0) => readout(d, w, frame).at(-1)!
+/** The band's text without the pet (last). */
+const row = (d: DeckData, w = 120) => readout(d, w).slice(0, -1).map(x => x.t).join('').replace(/ +$/, '')
+const petOf = (d: DeckData, w = 120, frame = 0) => readout(d, w, frame).at(-1)!
 const full = () => data({ running: false, limits: [{ kind: 'five_hour', percentUsed: 31 }, { kind: 'seven_day', percentUsed: 12 }] })
 const NIL = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 const G = '     '
 const USE = '◐ ctx 59%  ◷ 5h 31%'
 
-test('readout: icon and figure each for model and effort, lines, context, 5h, week and total tokens, categories apart; no cost', () => {
-  expect(row(full())).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok`)
+test('readout: icon and figure each for model and effort, lines, context, 5h, week and tokens in and out, categories apart; no cost', () => {
+  expect(row(full())).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}↓ 2.0k in  ↑ 2.0k out`)
   expect(row(full())).not.toContain('$')
+})
+
+test('readout: tokens in count input plus cache writes, tokens out the output; cache reads are left out', () => {
+  expect(row(data({ tokens: { input: 5000, output: 1000, cacheRead: 90000, cacheWrite: 2000 } }))).toContain('↓ 7.0k in  ↑ 1.0k out')
+})
+
+test('readout: 5h and wk show the time to their reset when the clock is given; a past or missing reset shows none', () => {
+  const lim = (five?: number, week?: number) => data({ running: false, limits: [{ kind: 'five_hour', percentUsed: 31, resetsAt: five }, { kind: 'seven_day', percentUsed: 12, resetsAt: week }] })
+  const at = (d: DeckData, now?: number) => readout(d, 200, 0, 0, now).slice(0, -1).map(x => x.t).join('')
+  const t = at(lim(2 * 3600 + 600, 3 * 86400 + 4 * 3600), 0)
+  expect(t).toContain('5h 31% ↻2h 10m')
+  expect(t).toContain('wk 12% ↻3d 4h')
+  expect(at(lim(2 * 3600, 3 * 86400))).not.toContain('↻')
+  expect(at(lim(100, undefined), 200 * 1000)).not.toContain('↻')
 })
 
 test('readout: herdr shows only when detected, and goes right after the tokens when narrow', () => {
   expect(row(full())).not.toContain('herdr')
   const d = { ...full(), herdr: true }
-  expect(row(d, 120)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok${G}⬢ herdr`)
-  expect(overflows(d, 120)).toBe(false)
+  expect(row(d, 130)).toBe(`✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}↓ 2.0k in  ↑ 2.0k out${G}⬢ herdr`)
+  expect(overflows(d, 130)).toBe(false)
   expect(overflows(d, 90)).toBe(true)
 })
 
 test('readout: figures that are missing are left out, and no changes means no lines', () => {
   const d = data({ model: undefined, effort: undefined, changes: undefined, ctx: undefined, limits: [], tokens: NIL, running: false })
   expect(row(d)).toBe('')
-  expect(row(data({ running: false, changes: { files: 2, added: 0, removed: 0 }, limits: [] }))).toBe(`✦ opus-5-5 · medium${G}◐ ctx 59%${G}Σ 4.0k tok`)
+  expect(row(data({ running: false, changes: { files: 2, added: 0, removed: 0 }, limits: [] }))).toBe(`✦ opus-5-5 · medium${G}◐ ctx 59%${G}↓ 2.0k in  ↑ 2.0k out`)
   expect(row(data({ limits: [{ kind: 'five_hour', percentUsed: 42 }] }))).toContain('5h 42%')
   expect(row(data({ limits: [{ kind: 'five_hour', percentUsed: 42 }] }))).not.toContain('wk')
 })
 
 test('readout: when narrow the figures scroll as a loop, after a hold; the pet is the last cell and stays', () => {
-  const text = `✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}Σ 4.0k tok`
+  const text = `✦ opus-5-5 · medium${G}✎ +40 −7${G}${USE}  ▦ wk 12%${G}↓ 2.0k in  ↑ 2.0k out`
   const at = (scroll: number, w = 45) => row(full(), w).length && readout(full(), w, 0, scroll)
   const str = (l: ReturnType<typeof readout>) => l.slice(0, -1).map(x => x.t).join('')
   const loop = text + ' '.repeat(5)
   expect(petOf(full()).t.trim()).toBe('ʕ-ᴥ-ʔz')
-  expect(overflows(full(), 100)).toBe(false)
+  expect(overflows(full(), 120)).toBe(false)
   expect(overflows(full(), 45)).toBe(true)
   // scroll 0..hold shows the start, then moves one cell per step
   expect(str(at(0)!)).toBe((text.slice(0, 35)) + ' ')
@@ -451,7 +465,7 @@ test('readout: when narrow the figures scroll as a loop, after a hold; the pet i
     const l = readout(full(), 45, 0, i)
     expect(len(l)).toBeLessThanOrEqual(45)
     expect(l.at(-1)).toEqual(petOf(full(), 45))
-    for (const f of ['opus-5-5', '+40', 'ctx 59%', '5h 31%', 'wk 12%', 'tok']) if (str(l).includes(f)) seen.add(f)
+    for (const f of ['opus-5-5', '+40', 'ctx 59%', '5h 31%', 'wk 12%', '2.0k out']) if (str(l).includes(f)) seen.add(f)
   }
   expect(seen.size).toBe(6)
   expect(len(readout(full(), 12, 0, 7))).toBeLessThanOrEqual(12)
@@ -489,12 +503,13 @@ test('readout: running sub agents get an icon; other sessions show only as 👥 
   expect(d({ agents: [ag('a')], herdr: true, peers })).toBe('⌬ 1 agent  ⬢ herdr 👥')
 })
 
-test('readout: a thin rule fills the space before the pet, and nothing when there is no room', () => {
-  const l = readout(full(), 100)
-  expect(len(l)).toBe(100)
-  expect(l[l.length - 3]).toMatchObject({ c: 'subtle' })
+test('readout: blank space, not a rule, keeps the pet at the right edge, and nothing when there is no room', () => {
+  const l = readout(full(), 120)
+  expect(l.map(x => x.t).join('')).not.toContain('─')
+  expect(len(l)).toBe(120)
+  expect(l.at(-2)!.t).toMatch(/^ +$/)
   expect(len(readout(full(), 30))).toBeLessThanOrEqual(30)
-  expect(row(full(), 95)).toBe(row(full(), 100))
+  expect(row(full(), 110)).toBe(row(full(), 120))
 })
 
 const STATUS = { plugin: 'helm', component: 'StatusLine', props: { text: null, isManaged: false, isWorking: false, maxRows: 5, columns: 100 } } as const
@@ -516,12 +531,12 @@ test('band: one row under the prompt with the figures; the engine\'s own row whe
   expect(row?.text).toContain('5h 31%')
   expect(row?.text).toContain('wk 12%')
   expect(row?.text).not.toContain('$')
-  expect((await ui.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBe(1)
+  expect((await ui.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBeUndefined()
   await ui.unmount()
 
   const tight = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, maxRows: 1 }, surface: 'terminal' })
   expect((await tight.find({ type: 'Text', text: /ctx/ }))?.text).toContain('ctx 75%')
-  expect((await tight.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBe(0)
+  expect((await tight.find({ type: 'Box', text: /ctx/ }))?.props.marginTop).toBeUndefined()
   await tight.unmount()
 
   const none = await $.ui.mount({ ...STATUS, props: { ...STATUS.props, maxRows: 0 }, surface: 'terminal' })

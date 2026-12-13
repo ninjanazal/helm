@@ -137,7 +137,8 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     if (e.tool.startsWith('mcp__helm__')) {
       const know = e.tool === 'mcp__helm__knowledge'
-      const mine = await handleHelmTool($, e.tool, toolArgs(e))
+      // A throw here would fall to the engine, which says "no hook answered": name the tool and the error instead.
+      const mine = await handleHelmTool($, e.tool, toolArgs(e)).catch(err => ({ deny: `helm ${e.tool} failed: ${(err as Error)?.message ?? err}` }))
       if (mine !== undefined) {
         if (know) try { await deckTool($, e, mine as never) } catch { /* display only */ }
         return mine as never

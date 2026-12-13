@@ -179,7 +179,7 @@ export const registerDeck: Register = on => {
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     if (!deckIsOn || e.props.maxRows < 1) return next(e)
     try {
-      const band = await bandRow($, e, e.props.columns - 3, e.props.maxRows >= 2)
+      const band = await bandRow($, e, e.props.columns - 3)
       if (!band) return next(e)
       if (e.props.text === null || e.props.isManaged) return band
       const { Box } = $.ui.resolve(e)
@@ -193,15 +193,16 @@ export const registerDeck: Register = on => {
   })
 }
 
-/** The band as one row of `w` cells (with a blank row above it when `gap`), or undefined when there is nothing to show. */
-async function bandRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], w: number, gap = false) {
+/** The band as one row of `w` cells, or undefined when there is nothing to show. */
+async function bandRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], w: number) {
   const { Box, Text } = $.ui.resolve(e)
   const d = view(await read($, state_)), width = Math.max(10, w)
-  scrolling = overflows(d, width)
-  const line = readout(d, width, await read($, frame), scrolling ? await read($, scroll) : 0)
+  const now = await $.clock.now()
+  scrolling = overflows(d, width, now)
+  const line = readout(d, width, await read($, frame), scrolling ? await read($, scroll) : 0, now)
   if (!line.length) return undefined
   return (
-    <Box paddingX={1} marginTop={gap ? 1 : 0}>
+    <Box paddingX={1}>
       <Text wrap="truncate-end">
         {line.map((x, j) => <Text key={`b${j}`} color={x.c} weight={x.b ? 'bold' : undefined} dimColor={x.d}>{x.t}</Text>)}
       </Text>

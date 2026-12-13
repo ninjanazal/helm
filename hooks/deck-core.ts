@@ -5,7 +5,7 @@
 
 export * from './suggest'
 export * from './charts'
-import { bar, rule } from './charts'
+import { bar } from './charts'
 import { suggestSkills } from './suggest'
 import type { AgentCard } from './knowledge/agents'
 import type { DeckAgent, DeckCheck, DeckJudge, DeckTodo } from '../types'
@@ -119,6 +119,12 @@ export function fmtTok(n: number): string {
 /** The band's usage % for one limit kind (`five_hour`, `seven_day`), by name; undefined when the engine has none yet. */
 const limitPct = (d: DeckData, re: RegExp): number | undefined => d.limits.find(l => re.test(l.kind))?.percentUsed
 
+/** Time left to a limit's reset, as ` ↻2h 10m`; empty when `now` is unknown or the reset is absent or past. */
+const resetLeft = (d: DeckData, re: RegExp, now: number | undefined): string => {
+  const r = resetMs(d.limits.find(l => re.test(l.kind))?.resetsAt)
+  return now !== undefined && r !== undefined && r > now ? ` ↻${fmtDur(r - now)}` : ''
+}
+
 const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 const PET_W = 8
 
@@ -133,18 +139,17 @@ export function petFace(running: boolean, ctx: number | undefined, frame: number
 
 /**
  * The one-row band under the prompt: icon + figure for model and effort, lines added and removed, context, 5h and
- * week usage, total tokens, and what else is at work (running sub agents, herdr when detected, with 👥 when other sessions share the folder), the pet at
+ * week usage (with the time to each reset when `now` is given), tokens in and out, and what else is at work (running sub agents, herdr when detected, with 👥 when other sessions share the folder), the pet at
  * the far right. Categories sit apart (model | lines | usage | tokens | at work), their figures close. Labels are dim,
- * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. A thin rule fills the
- * space before the pet. When `w` is short the figures scroll left as a loop (one cell per `scroll` step, after a short
+ * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. Blank space (no rule) fills
+ * the gap so the pet sits at the right edge. When `w` is short the figures scroll left as a loop (one cell per `scroll` step, after a short
  * hold at the start); the pet stays where it is and is driven by `frame` alone.
  */
-export function readout(d: DeckData, w: number, frame = 0, scroll = 0): Line {
-  const { text, pet, room } = bandParts(d, w, frame)
+export function readout(d: DeckData, w: number, frame = 0, scroll = 0, now?: number): Line {
+  const { text, pet, room } = bandParts(d, w, frame, now)
   if (room < 1) return clip([pet], w)
   if (len(text) <= room) {
-    const fill = room - len(text)
-    return [...text, { t: ' ' }, ...(fill >= 2 ? [...rule(fill, undefined), { t: ' ' }] : []), pet]
+    return [...text, { t: ' '.repeat(room - len(text) + 2) }, pet]
   }
   const cycle = len(text) + SCROLL_GAP
   const at = Math.max(0, scroll - SCROLL_HOLD) % cycle
@@ -166,8 +171,8 @@ export function advisorWeaker(model: string | undefined, advisor: string | undef
 }
 
 /** True when the figures don't fit in `w` cells, so the band scrolls. */
-export function overflows(d: DeckData, w: number): boolean {
-  const { text, room } = bandParts(d, w, 0)
+export function overflows(d: DeckData, w: number, now?: number): boolean {
+  const { text, room } = bandParts(d, w, 0, now)
   return room >= 1 && len(text) > room
 }
 
@@ -187,16 +192,16 @@ function cells(l: Line, from: number, to: number): Line {
   return out
 }
 
-function bandParts(d: DeckData, w: number, frame: number): { text: Line; pet: Seg; room: number } {
+function bandParts(d: DeckData, w: number, frame: number, now?: number): { text: Line; pet: Seg; room: number } {
   const ico = (t: string, c?: string): Seg => ({ t: t + ' ', c: c ?? 'subtle' })
-  const pct = (icon: string, label: string, p: number): Line => {
+  const pct = (icon: string, label: string, p: number, left = ''): Line => {
     const v = Math.round(p)
-    return [ico(icon), { t: label + ' ', d: true }, { t: `${v}%`, c: level(v), b: v >= 70 }]
+    return [ico(icon), { t: label + ' ', d: true }, { t: `${v}%`, c: level(v), b: v >= 70 }, ...(left ? [{ t: left, d: true }] : [])]
   }
   const ctx = d.ctx?.percent ?? (d.ctx?.tokens && d.ctx.window ? (100 * d.ctx.tokens) / d.ctx.window : undefined)
   const five = limitPct(d, /five|5h/i)
   const week = limitPct(d, /seven|week|7d/i)
-  const total = tokenSplit(d.tokens).total
+  const tk = tokenSplit(d.tokens)
   const model: Line = []
   if (d.model) model.push({ t: d.model, c: 'claude', b: true })
   if (d.effort) model.push({ t: (model.length ? ' · ' : '') + d.effort, c: 'suggestion' })
@@ -208,9 +213,9 @@ function bandParts(d: DeckData, w: number, frame: number): { text: Line; pet: Se
     { key: 'advisor', group: 0, line: d.advisorModel ? [ico('⌕', 'claude'), { t: d.advisorModel, c: 'claude' }, ...(advisorWeaker(d.model, d.advisorModel) ? [{ t: ' ⚠', c: 'warning', b: true }] : [])] : undefined },
     { key: 'lines', group: 1, line: d.changes && (d.changes.added || d.changes.removed) ? [ico('✎'), { t: `+${d.changes.added}`, c: 'success' }, { t: ' ' }, { t: `−${d.changes.removed}`, c: 'error' }] : undefined },
     { key: 'ctx', group: 2, line: ctx !== undefined ? pct('◐', 'ctx', ctx) : undefined },
-    { key: '5h', group: 2, line: five !== undefined ? pct('◷', '5h', five) : undefined },
-    { key: 'wk', group: 2, line: week !== undefined ? pct('▦', 'wk', week) : undefined },
-    { key: 'tok', group: 3, line: total > 0 ? [ico('Σ'), { t: fmtTok(total), c: 'subtle' }, { t: ' tok', d: true }] : undefined },
+    { key: '5h', group: 2, line: five !== undefined ? pct('◷', '5h', five, resetLeft(d, /five|5h/i, now)) : undefined },
+    { key: 'wk', group: 2, line: week !== undefined ? pct('▦', 'wk', week, resetLeft(d, /seven|week|7d/i, now)) : undefined },
+    { key: 'tok', group: 3, line: tk.total > 0 ? [{ t: '↓ ', c: 'suggestion' }, { t: fmtTok(tk.in), c: 'subtle' }, { t: ' in', d: true }, { t: '  ' }, { t: '↑ ', c: 'suggestion' }, { t: fmtTok(tk.out), c: 'subtle' }, { t: ' out', d: true }] : undefined },
     { key: 'agents', group: 4, line: agents > 0 ? [ico('⌬', 'claude'), { t: `${agents} agent${agents > 1 ? 's' : ''}`, c: 'claude', b: true }] : undefined },
     { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }, ...(peers.length ? [{ t: ' 👥' }] : [])] : undefined },
   ]
