@@ -47,7 +47,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         title: { type: 'string' },
       },
     },
-    isDeferred: false,
+    isDeferred: true,
   })
   await $.tool.register({
     name: 'mode',
@@ -60,7 +60,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         action: { type: 'string' },
       },
     },
-    isDeferred: false,
+    isDeferred: true,
   })
   await $.tool.register({
     name: 'knowledge',
@@ -113,7 +113,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         limit: { type: 'number' },
       },
     },
-    isDeferred: false,
+    isDeferred: true,
   })
   await $.tool.register({
     name: 'sync',
@@ -127,7 +127,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         name: { type: 'string' },
       },
     },
-    isDeferred: false,
+    isDeferred: true,
   })
   await $.tool.register({
     name: 'set_task',
@@ -142,7 +142,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
         title: { type: 'string' },
       },
     },
-    isDeferred: false,
+    isDeferred: true,
   })
 }
 

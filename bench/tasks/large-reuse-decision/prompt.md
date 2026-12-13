@@ -1,0 +1,1 @@
+Add `shipping_refund <grams>` next to `shipping_quote`: the cents refunded when a parcel of that weight is returned. Follow the project's earlier decision on refunded shipping. Add a test for it in the shipping tests and keep `sh test.sh` passing.

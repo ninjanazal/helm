@@ -167,3 +167,14 @@ test('prompt.compose: the herdr pointer is in the prompt only when HERDR_ENV is 
   const s = (await sections()).find(x => x.id === HERDR_ID)
   expect(s?.text).toContain('herdr --skill')
 })
+
+// tool.call: a helm tool that throws answers with its own error, not the engine's "no hook answered".
+test('tool.call: a throw inside a helm tool is a deny naming the tool and the error', async ($, on) => {
+  on('store.get', () => { throw new Error('store down') })
+  on('store.set', () => { throw new Error('store down') })
+  on('session.cwd', () => { throw new Error('cwd gone') })
+  on('fs.read', () => { throw new Error('fs gone') })
+  on('fs.write', () => { throw new Error('fs gone') })
+  const r = await $.tool.call({ tool: 'mcp__helm__mode', mode: 'lean', action: 'on' } as never) as { deny?: string; result?: string }
+  expect(r.deny).toMatch(/^helm mcp__helm__mode failed: \S/)
+})

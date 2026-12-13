@@ -4,7 +4,7 @@
 
 helm is a Claude Code plugin:
 
-- **Usage band:** one row under the prompt, just above the mode label with a blank row over it (above the prompt on desktop, VS Code and mobile), no pane. Left to right, each with an icon and each category apart: model and effort; lines added and removed vs HEAD; context %, 5h and week usage %; total tokens (no cost); running sub agents (`⌬`); `⬢ herdr` appears when the session runs inside herdr (with 👥 when another session shares the folder), and helm then tells Claude to run `herdr --skill` to manage other agents. Values are coloured: a % is green, yellow from 70, red from 90. A thin rule fills the space before the pet at the far right, which animates (it works with a spinner while a turn runs, sleeps with `z zZ zZz` when idle, is startled at 70% context and out at 90%). When it is too narrow, tokens go first, then herdr, the week, agents, sessions and the model; the pet stays. Behind it helm still tracks drift, the task and skill hints, and sends the retro hint (⚡) as one note per reason.
+- **Usage band:** one row under the prompt, just above the mode label with a blank row over it (above the prompt on desktop, VS Code and mobile), no pane. Left to right, each with an icon and each category apart: model and effort; lines added and removed vs HEAD; context %, 5h and week usage %; total tokens (no cost); running sub agents (`⌬`); `⬢ herdr` appears when the session runs inside herdr, and helm then tells Claude to run `herdr --skill` to manage other agents. Values are coloured: a % is green, yellow from 70, red from 90. A thin rule fills the space before the pet at the far right, which animates (it works with a spinner while a turn runs, sleeps with `z zZ zZz` when idle, is startled at 70% context and out at 90%). When it is too narrow, tokens go first, then herdr, the week, agents, sessions and the model; the pet stays. Behind it helm still tracks drift, the task and skill hints, and sends the retro hint (⚡) as one note per reason.
 - **`/helm:brief`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved. The repo's check command (a Makefile `check` or `test` target, `npm test`, `cargo test`, `go test ./...` or `pytest`) is detected and added as a `Check:` line.
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. Ask the model to turn it off (it calls `mcp__helm__mode`). Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
 - **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. Ask the model to turn it off.
@@ -104,7 +104,7 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 Does helm pay off? `make bench` runs a fixed task suite with headless `claude -p`, once with helm and once without, and compares the two.
 
 ```
-make bench                              # all tasks, 3 runs per arm: 8 tasks x 2 arms x 3 = 48 paid claude calls
+make bench                              # all tasks, 3 runs per arm: 10 tasks x 2 arms x 3 = 60 paid claude calls
 make bench TASKS=fix-truncate RUNS=1    # one task, one run per arm
 make bench DRY=1                        # list task x arm x run, call nothing, spend nothing
 make bench REPORT=1                     # only print the table from bench/results.jsonl
@@ -114,6 +114,7 @@ sh bench/test.sh                        # free self-test: every check fails on t
 ```
 
 - **Tasks** (`bench/tasks/*`): a bug fix, a small feature, a refactor and a find-and-explain, all on `bench/fixture/` (a small POSIX sh library, `sh test.sh`). Each has `prompt.md`, a `check.sh` (exit 0 = pass) and a `solution.patch`.
+- **Memory and graph tasks:** `large-find-callers` (find every caller of a function) and `large-reuse-decision` (the answer sits only in a seeded `.claude/helm/knowledge/decisions.md`, copied from the task's `seed/` dir into both arms). The helm arm may call `mcp__helm__knowledge` and `mcp__helm__table`; baseline cannot, so these tasks show whether helm's memory pays back.
 - **Large fixture:** the `large-*` tasks run on `bench/fixture-large/` (about 120 files; `sh bench/gen-large.sh` regenerates it). The report groups by model and fixture.
 - **Isolation:** each run gets a fresh copy of the fixture in a temp dir. Both arms use the same flags and enable mattpocock-skills (helm's dependency); only the helm arm adds `--plugin-dir`. `--setting-sources project`, `--strict-mcp-config` and `--no-session-persistence` keep your user settings, plugins, MCP servers and sessions out of the runs.
 - **Results:** one JSONL row per run in `bench/results.jsonl` (date, sha, model, task, arm, run, pass, token counts, `cost_usd`, `duration_ms`, turns). Rows from a dirty tree get a `-dirty` sha. The file is yours to commit or not; `bench/results.sample.jsonl` holds invented numbers that only demo the report.

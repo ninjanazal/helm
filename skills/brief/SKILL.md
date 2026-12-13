@@ -27,6 +27,8 @@ look up, or what has a conventional default (pick the default and say so in Assu
 
 ## 3. Write the prompt
 Use this exact shape. The static parts come first; every line has to be specific to this task.
+If the person pasted long material (about 20k tokens or more), put it in its own tag above `<goal>` and keep
+`<task>`, `<acceptance>` and `<output>` after it: long input first, instructions last.
 
 ```xml
 <goal>One or two sentences: the outcome, and why it matters.</goal>
@@ -51,7 +53,7 @@ Use this exact shape. The static parts come first; every line has to be specific
 </acceptance>
 <stop>
   Stop and report, don't guess, when: a check still fails after 2 fix attempts · 2 turns with no new evidence ·
-  a needed decision is missing (ask ONE question) · the change needs files outside scope.
+  a needed decision is missing (ask one question) · the change needs files outside scope.
 </stop>
 <output>What to hand back: summary ≤5 lines, files changed with path:lines, commands run and their
   results, open questions.</output>
@@ -71,6 +73,8 @@ Fix it, don't just flag it, if any of these is true:
 - Context cites no `path:lines` for a code task.
 - It contains persona text ("You are a senior…"), urgency or flattery. These add nothing.
 - It repeats itself, or holds generic advice that would fit any task.
+- It uses all-caps emphasis (IMPORTANT, MUST), a bare "never" with no reason, or a review filter like "be
+  conservative". Rewrite plainly, give the reason, and name what to report. A rule with no exceptions is a hook, not louder text.
 
 ## 4c. Ask the advisor about the draft
 If you have the built-in `advisor` tool, call it once on the draft before showing it, and fold its answer into the prompt.

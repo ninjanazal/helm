@@ -1,0 +1,2 @@
+- 2026-11-20 Refunded shipping is the original quote minus the base price, never below 0 — why: the base price covers the label, which is not returned — files: src/shipping/rates.sh — session: seed
+- 2026-11-21 Order totals stay in whole cents, no rounding helpers — why: finance reconciles on integers — files: src/orders/total.sh — session: seed

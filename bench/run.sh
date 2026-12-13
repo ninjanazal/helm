@@ -47,9 +47,10 @@ one() { # one <task> <arm> <run>
   P=$(mktemp -d "${TMPDIR:-/tmp}/helm-bench.XXXXXX") || die "no temp dir"
   fx=fixture; [ -f "$B/tasks/$task/fixture" ] && fx=$(cat "$B/tasks/$task/fixture")
   cp -R "$B/$fx" "$P/work"
+  [ -d "$B/tasks/$task/seed" ] && cp -R "$B/tasks/$task/seed/." "$P/work/"   # per-task files (e.g. recorded decisions), same in both arms
   (cd "$P/work" && git init -q && git add -A && git -c user.name=bench -c user.email=bench@helm.invalid commit -qm fixture) || die "git init failed"
   plugin=; tools="Bash,Read,Edit,Write,Glob,Grep"
-  case $arm in helm|helm-nolean) plugin=$ROOT;; esac
+  case $arm in helm|helm-nolean) plugin=$ROOT; tools="$tools,mcp__helm__knowledge,mcp__helm__table";; esac   # helm's own read-only tools, or its memory could never be used
   [ "$arm" = helm-nolean ] && { mkdir -p "$P/work/.claude/helm"; printf off > "$P/work/.claude/helm/lean"; }
   start=$(date +%s)
   # shellcheck disable=SC2086
