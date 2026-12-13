@@ -17,4 +17,4 @@ Write a handoff so a new session continues without the chat. Do not start that s
    - Pointers by path to `.claude/helm/task.md` and `.claude/helm/knowledge/`; do not copy their content.
    - Suggested skills the next session should call with the Skill tool (for example `helm:brief` when no task is saved, `helm:commit`, `helm:retro`).
 3. Leave out what specs, ADRs, issues, commits, diffs and helm files already hold; reference them by path or URL. Redact keys, passwords and personal data.
-4. Print the file path and one line to run in a new terminal from this directory: `claude "$(cat <path>)"`. Then stop.
+4. Print, as the last thing, one line to copy: tell the person to start `claude` in this directory and type, in a fenced block, `Read <path> and continue from it.` with the real path. Then stop.

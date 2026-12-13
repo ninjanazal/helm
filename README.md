@@ -98,7 +98,7 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 | --- | --- |
 | `/helm:brief <request>` | The one to work with: give it a task, it builds a complete prompt, and once you approve, "go" runs it |
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
-| `/helm:fresh-start [focus]` | Write a handoff file for a new session (context size, drift) and print the `claude` command that starts it |
+| `/helm:fresh-start [focus]` | Write a handoff file for a new session (context size, drift) and print the one line to type in the new session |
 
 ## 📊 Bench
 
