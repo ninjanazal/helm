@@ -86,79 +86,6 @@ test('knowledge: session end marks retro pending unless one ran', async () => {
   expect(store['knowledge.retroPending']).toBe('')
 })
 
-test('knowledge: agent rejects a bad name and writes nothing under .claude/agents', async () => {
-  const files: Record<string, string> = {}
-  const $ = fake(files)
-  expect(await knowledgeSet($, { action: 'agent', name: 'Bad_Name', body: '---\nname: Bad_Name\n---\n' })).toMatch(/^Error:/)
-  expect(Object.keys(files).filter(k => k.includes('/.claude/agents/'))).toEqual([])
-})
-
-const decisionsMd = (file = 'hooks/a.ts') => [1, 2, 3].map(i => `- 2026-12-0${i} decide ${i} — why: w${i} — files: ${file} — session: s1`).join('\n') + '\n'
-const agentMd = (name = 'my-agent') => `---\nname: ${name}\ndescription: d\nmodel: sonnet\neffort: medium\n---\nOwns: hooks/a.ts\n`
-
-test('knowledge: agents lists a file with 3 decisions and no owner', async () => {
-  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
-  expect(await knowledgeSet(fake(files), { action: 'agents' })).toContain('hooks/a.ts — 3 decisions')
-})
-
-test('knowledge: agents output is unchanged when no TokenEconomizer state exists', async () => {
-  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
-  const $ = fake(files) as unknown as { process: { run: (c: string[]) => Promise<unknown> } }
-  const base = $.process.run, calls: string[][] = []
-  $.process.run = async c => (calls.push(c), c[0] === 'printenv' ? { exitCode: 0, stdout: '/empty-home\n', stderr: '' } : c[0] === 'git' && c[3] === 'remote' ? { exitCode: 0, stdout: 'git@github.com:o/r.git\n', stderr: '' } : base(c))
-  const out = await knowledgeSet($ as never, { action: 'agents' })
-  expect(out).toBe(await knowledgeSet(fake({ ...files }), { action: 'agents' }))
-  expect(out).not.toContain('fact:')
-  expect(calls.filter(c => c[0] === 'ls' || c.includes('remote'))).toEqual([])
-})
-
-for (const viaLs of [false, true]) {
-  test(`knowledge: agents adds TokenEconomizer facts under the file (${viaLs ? 'ls fallback' : 'fs.list'})`, async () => {
-    const files: Record<string, string> = {
-      '/p/.claude/helm/knowledge/decisions.md': decisionsMd(), '/p/hooks/a.ts': '',
-      '/h/.tokeneconomizer/repos/k1/repo.json': '{"remote":"github.com/o/r"}',
-      '/h/.tokeneconomizer/repos/k1/claude/injection.json': '{"facts":{"f":{"claim":"Run make test after editing hooks/a.ts"}}}',
-    }
-    const $ = fake(files) as unknown as { fs: { list: (d: string) => Promise<string[]> }; process: { run: (c: string[]) => Promise<unknown> } }
-    const list = $.fs.list, base = $.process.run
-    $.fs.list = async d => (d === '/h/.tokeneconomizer/repos' ? (viaLs ? [] : ['k1']) : list(d))
-    $.process.run = async c => (c[0] === 'printenv' ? { exitCode: 0, stdout: '/h\n', stderr: '' }
-      : c[0] === 'git' && c[3] === 'remote' ? { exitCode: 0, stdout: 'git@github.com:o/r.git\n', stderr: '' }
-      : c[0] === 'ls' ? { exitCode: 0, stdout: 'k1\n', stderr: '' } : base(c))
-    const out = await knowledgeSet($ as never, { action: 'agents' })
-    expect(out.indexOf('  · fact: ')).toBeGreaterThan(out.indexOf('hooks/a.ts — 3 decisions'))
-    expect(out).toContain('  · fact: Run make test after editing hooks/a.ts')
-  })
-}
-
-test('knowledge: agents hides a file that an agent owns', async () => {
-  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': decisionsMd(), '/p/hooks/a.ts': '', '/p/.claude/agents/x.md': 'Owns: hooks/a.ts\n' }
-  expect(await knowledgeSet(fake(files), { action: 'agents' })).not.toContain('hooks/a.ts — ')
-})
-
-test('knowledge: agents and agent work without a .claude/agents dir', async () => {
-  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
-  const $ = fake(files)
-  expect(typeof await knowledgeSet($, { action: 'agents' })).toBe('string')
-  expect(await knowledgeSet($, { action: 'agent', name: 'my-agent', body: agentMd() })).toBe('Saved .claude/agents/my-agent.md')
-  expect(files['/p/.claude/agents/my-agent.md']).toBe(agentMd())
-})
-
-test('knowledge: agent does not overwrite an existing agent file', async () => {
-  const files: Record<string, string> = { '/p/.claude/agents/bench.md': 'original\n' }
-  expect(await knowledgeSet(fake(files), { action: 'agent', name: 'bench', body: agentMd('bench') })).toMatch(/^Error:/)
-  expect(files['/p/.claude/agents/bench.md']).toBe('original\n')
-})
-
-test('knowledge: agent-decline at 3 decisions hides the file from agents', async () => {
-  const files: Record<string, string> = { '/p/.claude/helm/knowledge/decisions.md': decisionsMd(), '/p/hooks/a.ts': '' }
-  const $ = fake(files)
-  expect(await knowledgeSet($, { action: 'agent-decline', paths: ['hooks/a.ts'] })).toBe('Declined 1 file(s).')
-  expect(files['/p/.claude/helm/knowledge/agents-declined.md']).toContain('- hooks/a.ts — declined ')
-  expect(files['/p/.claude/helm/knowledge/agents-declined.md']).toContain(' — decisions 3')
-  expect(await knowledgeSet($, { action: 'agents' })).not.toContain('hooks/a.ts — ')
-})
-
 test('knowledge: status says "no knowledge yet" without a store', async () => {
   const $ = fake({})
   expect(await knowledgeSet($, { action: 'status' })).toBe('no knowledge yet')
@@ -400,8 +327,8 @@ test('knowledge: last access is recorded and shown by status', async () => {
   expect((store['knowledge.last'] as { op: string }).op).toBe('read')
   await knowledgeSet($, { action: 'vision', text: 'v' })
   expect((store['knowledge.last'] as { op: string }).op).toBe('write')
-  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs', 'agents'])
-  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec', 'agent', 'agent-decline'])
+  expect(KNOW_READ).toEqual(['status', 'stale', 'graph', 'path', 'find', 'why', 'refs', 'specs'])
+  expect(KNOW_WRITE).toEqual(['add', 'remove', 'vision', 'term', 'retro', 'approve', 'spec', 'unspec'])
 })
 
 test('knowledge: stats count csv tables, ignoring dotfiles and other files; 0 when list throws', async () => {

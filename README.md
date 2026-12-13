@@ -60,11 +60,11 @@ Everything lives under `.claude/helm/`:
 
 ## 🗺️ Knowledge
 
-helm keeps a per-project memory in `.claude/helm/knowledge/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md`, `agents-declined.md` (declined agent proposals) and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `.claude/helm/GLOSSARY.md`.
+helm keeps a per-project memory in `.claude/helm/knowledge/`, committed with the repo: `index.md` (area notes), `vision.md`, `direction.md`, `decisions.md` and `sessions/<date>-<id>.md` (the last 30 are kept). The repo's terms go to `.claude/helm/GLOSSARY.md`.
 
 helm uses the git top level as the project root (outside git, the directory Claude was opened in).
 
-- `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes. It also proposes project agents from decisions that recur across sessions, saved to `.claude/agents/` only after you say yes.
+- `/helm:retro` records this session's decisions (with why), dead ends, open questions and vision or direction proposals, and catches up on up to 3 earlier sessions. Proposals are approved only after you say yes.
 - Helm also asks for a retro after a commit lands with checks passing, or when context reaches 80%. A session that ends without one leaves "Retro pending" for the next session.
 
 The session start injects only the latest vision line, a pointer to the knowledge tool and a capture line, in at most 600 bytes; direction, areas and decisions are read on demand. Read the knowledge tool for `status`, `stale`, `graph`, `path`, `find`, `why` and `refs`. `graph.json` is git-ignored and refreshed at session start and 5 s after edits. Entries whose path is gone are reported as stale, never deleted. It is plain Markdown and JSON, with no server, no embeddings and no new dependencies.
@@ -87,7 +87,7 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 Several sessions in one folder coordinate instead of colliding. Works only inside herdr (`HERDR_ENV=1`); outside it every session is independent. Nothing else to set up: each session registers itself in `<git-common-dir>/helm/live.json` (title, state, files touched, signals).
 
 - **Who waits is inferred:** the session that touched a file first owns it while it is working. If another session tries to Edit/Write that file, the call is denied with "<peer> is editing <path>. Call mcp__helm__sync wait, then retry." Reads, Bash and other files are never blocked.
-- **`mcp__helm__sync`:** `peers` lists live sessions, `signal <name>` says work is ready (e.g. `lib-ready`), `wait [name]` blocks up to 60 s and returns `go` or `still waiting`. A waiting session is released when the owner goes idle, raises the signal it named, stops refreshing for 60 s (crashed), or after 3 minutes of being blocked. If two sessions wait on each other, the lowest session id goes first.
+- **`mcp__helm__sync`:** `peers` lists live sessions, `signal <name>` says work is ready (e.g. `lib-ready`), and wakes idle sessions that called `wait <name>` by prompting their herdr pane (a signal alone does not wake an idle session), `wait [name]` blocks up to 60 s and returns `go` or `still waiting`. A waiting session is released when the owner goes idle, raises the signal it named, stops refreshing for 60 s (crashed), or after 3 minutes of being blocked. If two sessions wait on each other, the lowest session id goes first.
 - **Deck:** `⇄ <title> working` for each other session, and `⏸ waiting on <title>` while this one waits.
 - **Bash:** helm cannot block a Bash call, but after each one it records the files git shows as newly changed, so other sessions are denied on them from then on.
 - **Limits:** a session counts as working for its whole turn, including while it waits for you, so the 3-minute cap bounds that. Without git, sessions share a file under `/tmp`. Turning helm off turns coordination off.
@@ -100,6 +100,7 @@ Several sessions in one folder coordinate instead of colliding. Works only insid
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
 | `/helm:fresh-start [focus]` | Write a handoff file for a new session (context size, drift) and print the one line to type in the new session |
 | `/helm:mr [base]` | Print the merge request for this branch as markdown: a title, then Summary, Added, Changed and Removed; it never pushes or opens it |
+| `/helm:karpathy-guidelines` | Coding guidelines to avoid common LLM mistakes: think before coding, keep it simple, make surgical changes, and set checkable goals |
 
 ## 📊 Bench
 

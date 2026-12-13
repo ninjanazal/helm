@@ -7,7 +7,6 @@ export * from './suggest'
 export * from './charts'
 import { bar } from './charts'
 import { suggestSkills } from './suggest'
-import type { AgentCard } from './knowledge/agents'
 import type { DeckAgent, DeckCheck, DeckJudge, DeckTodo } from '../types'
 
 /** A run of text: `c` its colour, `bg` a fill (the text then draws in `inverseText`), `b` bold, `d` dim. Theme names only. */
@@ -59,8 +58,6 @@ export type DeckData = {
   cur?: { seq: string; at: number; tok0: number; doing?: string; target?: string }
   history?: { n: number; seq: string; tok: number; ms: number; result: 'ok' | 'warn' | 'err' | 'none'; text: string; ask?: string; cost?: number }[]
   agents?: DeckAgent[]
-  /** The project's .claude/agents cards. */
-  projectAgents?: AgentCard[]
   todos?: DeckTodo[]
   ctxSeries?: number[]
   fiveSeries?: FiveSample[]

@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Record session decisions, dead ends, open questions; catch up; approve vision/direction; propose agents. Use on /helm:retro or asks for a retro.
+description: Record session decisions, dead ends, open questions; catch up; approve vision/direction. Use on /helm:retro or asks for a retro.
 ---
 
 Record what this session settled into `.claude/helm/knowledge/`. Memory is judged from the record, so keep each entry short and exact.
@@ -14,6 +14,4 @@ Record what this session settled into `.claude/helm/knowledge/`. Memory is judge
 
 5. After each retro call, print the reply's receipt block (the lines above `retro saved`) verbatim inside a fenced code block, nothing more; lines below it (notices, proposals, catch-up hints) still apply.
 
-6. Propose project agents (once, after the receipt). Call `mcp__helm__knowledge` `action: "agents"`. If it lists no files, say nothing and stop. Otherwise make one agent per listed file, merging two files only when they share a decision, up to 4 proposals. For each, draft the agent file: frontmatter `name` (kebab-case, not an existing agent), `description`, `icon` (one of `▸ ✦ ⌁ ◆ ● ■ ▲ ★ ◉ ✎ ⌘ ◈`), `model: haiku`, `effort: low` by default (`sonnet` / `medium` only when the agent edits logic that has tests); then a body with a line `Owns: <comma-separated files>`, the constraints from the listed decisions with their why and dates, any listed `fact:` lines as constraint or check lines, any dead ends from `.claude/helm/knowledge/sessions/`, and check commands from the Makefile and the test files for those paths. Show each draft in at most 12 lines and ask yes or no for each agent separately. On yes, call `mcp__helm__knowledge` `action: "agent"` with `name` and `body` (the whole file text). On no, call `action: "agent-decline"` with `paths` (the files it would own). Never write `.claude/agents/*` by hand and never overwrite an existing agent; a declined agent returns only when its area gains new decisions.
-
-Do not write the memory files by hand. Do not approve a proposal without a yes. Agents are never written without a yes.
+Do not write the memory files by hand. Do not approve a proposal without a yes.
