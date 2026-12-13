@@ -67,7 +67,7 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
     description:
       'Knowledge. Args per action: add topic,paths,note; remove topic; vision text; term term,text; graph node,depth; path from,to; ' +
       'find text; why node; refs symbol; retro decisions[{text,why,files}],deadEnds,open,proposals; approve vision|direction (user ok first); ' +
-      'spec text,name,body; unspec n|name|text; specs name; agent name,body; agent-decline paths.',
+      'spec text,name,body; unspec n|name|text; specs name.',
     inputSchema: {
       type: 'object',
       required: ['action'],

@@ -12,7 +12,6 @@ import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
 import { runTitle } from './title'
 import type { parseVerdict } from './judge'
-import { agentCard } from './knowledge/agents'
 import { projectRoot } from './root'
 import { herdrTabName, inHerdr } from './herdr'
 import { liveBeat, livePeers, liveRefresh, liveState } from './live'
@@ -34,19 +33,6 @@ let scrolling = false
 /** Repo set up by /setup-matt-pocock-skills; refreshed at session start and on each prompt. */
 let tracker = false
 let herdr = false
-/** The project's agents (<root>/.claude/agents/*.md), read at session start and after an agent is saved. */
-async function refreshAgents($: EngineInterface) {
-  const dir = `${await projectRoot($)}/.claude/agents`
-  const names = await Promise.resolve($.fs.list(dir)).then(l => (Array.isArray(l) ? l : []) as unknown[], () => [])
-  const files = names.map(e => (typeof e === 'string' ? e : (e as { name?: unknown } | null)?.name))
-    .filter((n): n is string => typeof n === 'string').map(n => n.replace(/\/+$/, '')).filter(n => n.endsWith('.md'))
-  const cards = await Promise.all(files.map(async f => {
-    const md = await Promise.resolve($.fs.read(`${dir}/${f}`)).then(String, () => undefined)
-    return md === undefined ? undefined : agentCard(f.slice(0, -3), md)
-  }))
-  const projectAgents = cards.filter((c): c is NonNullable<typeof c> => !!c).sort((a, b) => a.name.localeCompare(b.name))
-  await set($, s => ({ ...s, projectAgents }))
-}
 /** The focus judge: one nested call at a time, the turn of the last attempt (kept even when it fails), the last prompts it reads. */
 let judging = false
 let lastTry: number | undefined
@@ -218,7 +204,6 @@ export async function deckStart($: EngineInterface) {
   deckIsOn = isDeckOn(stored)
   await quiet(async () => { tracker = await trackerFor($) })
   await quiet(async () => { herdr = await inHerdr($) })
-  await quiet(() => refreshAgents($))
   // /clear and /new fire session.start again: only the newest registration's timers do work.
   const gen = ++tickGen
   // The pet: a frame every 250 ms while a turn runs, one every 1.5 s when idle (each redraws the band).
@@ -382,9 +367,6 @@ export async function deckTool($: EngineInterface, e: { tool: string; agentId?: 
       f = { kind: 'note', text: `agent: ${String(input.description ?? '')}`.slice(0, 40) }
     }
     const fp = String(input.file_path ?? input.notebook_path ?? '')
-    if (tool === 'mcp__helm__knowledge' && !err) {
-          if (input.action === 'agent') await quiet(() => refreshAgents($))
-    }
     if (fp && (tool === 'Read' || tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit')) {
       const cwd = (await $.session.cwd().catch(() => '')) ?? ''
       const rel = cwd && fp.startsWith(cwd + '/') ? fp.slice(cwd.length + 1) : fp.split('/').slice(-3).join('/')
@@ -463,7 +445,7 @@ export async function deckTask($: EngineInterface, text?: string, title?: string
 export async function deckReset($: EngineInterface): Promise<string> {
   lastTry = undefined
   lastAsks = []
-  await set($, s => ({ ...blank(), ctx: s.ctx, limits: s.limits, fiveSeries: s.fiveSeries, fiveAt: s.fiveAt, skills: s.skills, skillsSince: s.skillsSince, cost: s.cost, startedAt: s.startedAt, projectAgents: s.projectAgents }))
+  await set($, s => ({ ...blank(), ctx: s.ctx, limits: s.limits, fiveSeries: s.fiveSeries, fiveAt: s.fiveAt, skills: s.skills, skillsSince: s.skillsSince, cost: s.cost, startedAt: s.startedAt }))
   return 'Deck reset.'
 }
 

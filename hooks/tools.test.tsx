@@ -77,7 +77,7 @@ test('tools: knowledge schema has spec actions and name, body, n', async () => {
   for (const p of ['name', 'body', 'n']) expect(p in k.inputSchema.properties).toBe(true)
   const t = k as unknown as { name: string; description: string; inputSchema: unknown }
   expect(JSON.stringify({ name: t.name, description: t.description, schema: t.inputSchema }).length).toBeLessThanOrEqual(1000)
-  for (const a of ['spec', 'unspec', 'specs', 'agents', 'agent', 'agent-decline']) expect(k.inputSchema.properties.action!.enum).toContain(a)
+  for (const a of ['spec', 'unspec', 'specs']) expect(k.inputSchema.properties.action!.enum).toContain(a)
 })
 
 test('deck task: no text and no title is an error', async () => {
