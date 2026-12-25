@@ -56,11 +56,26 @@ plugin_scopes() {
 }
 at_scope() { case " $(plugin_scopes "$1") " in *" $SCOPE "*) return 0;; esac; return 1; }
 
+# projects_with <id> [scope]: the projects that have it at local (or the given) scope, one path per line. Needs jq.
+projects_with() {
+  has_claude && command -v jq >/dev/null 2>&1 || return 0
+  plugin_list --json | jq -r --arg id "$1" --arg s "${2:-local}" \
+    '[.[] | select(.id == $id and .scope == $s) | .projectPath // empty] | unique | .[]' 2>/dev/null
+}
+# removable <id>: installed at SCOPE; every project also counts the installs made inside single projects.
+removable() { at_scope "$1" || { [ "$SCOPE" = user ] && [ -n "$(projects_with "$1")" ]; }; }
+
 # piece_state <piece>: one short word for the menus.
 piece_state() {
+  if [ "$ACTION" = remove ]; then
+    n=0; [ "$SCOPE" != user ] || n=$(projects_with "$(piece_id "$1")" | grep -c .)
+    at_scope "$(piece_id "$1")" && w="installed ($SCOPE)" || w=installed
+    [ "$n" -eq 0 ] || w="$w, in $n project(s)"
+    say "$w"; return
+  fi
   case $1 in
     helm) at_scope "$ID" && say "installed ($SCOPE) → update" || say 'not installed' ;;
-    *) at_scope "$(piece_id $1)" && say "installed ($SCOPE)" || say 'not installed' ;;
+    *) at_scope "$(piece_id "$1")" && say "installed ($SCOPE)" || say 'not installed' ;;
   esac
 }
 # entry <piece>: its catalog line, in c_label c_id c_src c_desc; 1 when there is none.
@@ -148,7 +163,30 @@ install_helm() {
 # install_plugin <id> <label>: install a plugin at SCOPE unless it is already there.
 install_plugin() { need_claude; if at_scope "$1"; then done_ "$2 already installed ($SCOPE)"; else claude plugin install "$1" --scope "$SCOPE" && done_ "$2 installed ($SCOPE)"; fi; }
 # uninstall_plugin <id> <label>: remove a plugin from SCOPE.
-uninstall_plugin() { has_claude && claude plugin uninstall "$1" --scope "$SCOPE" >/dev/null 2>&1 && done_ "$2 removed ($SCOPE)" || miss "$2 not installed at $SCOPE scope"; }
+uninstall_plugin() {
+  has_claude || { miss "$2 not removed: claude not found"; return 0; }
+  if err=$(claude plugin uninstall "$1" --scope "$SCOPE" 2>&1 </dev/null); then done_ "$2 removed ($SCOPE)"
+  elif at_scope "$1"; then say "${Y}✘${R} $2 not removed ($SCOPE): $err"
+  else miss "$2 not installed at $SCOPE scope"; fi
+}
+# sweep_projects <piece>: uninstall it from each project that has its own local install.
+sweep_projects() {
+  entry "$1"
+  projects_with "$c_id" | while IFS= read -r d; do
+    [ -d "$d" ] || { say "${Y}✘${R} $c_label not removed from $d: directory is gone"; continue; }
+    (
+      cd "$d" || exit 0
+      SCOPE=local
+      if [ "$1" = tokeneconomizer ]; then
+        t=$(te_cmd); [ -z "$t" ] || "$t" --host claude toolprune restore </dev/null || miss "TokenEconomizer restore failed in $d"
+      fi
+      say "  $d"; uninstall_plugin "$c_id" "$c_label"
+    )
+  done
+  projects_with "$c_id" project | while IFS= read -r d; do
+    say "${Y}○${R} $c_label is in the shared settings of $d: run (cd \"$d\" && claude plugin uninstall $c_id --scope project)"
+  done
+}
 # install_plain <piece>: a catalog entry without steps of its own; registers its marketplace first when it names one.
 install_plain() {
   need_claude; entry "$1"
@@ -201,7 +239,7 @@ drop_marketplace() {
   else miss "$3 marketplace not registered"; fi
 }
 uninstall_helm() {
-  has_claude && claude plugin uninstall "$ID" --scope "$SCOPE" >/dev/null 2>&1 && done_ "helm removed ($SCOPE)" || miss "helm not installed at $SCOPE scope"
+  uninstall_plugin "$ID" helm
   drop_marketplace helm "$ID" helm
 }
 # te_cmd: the first executable te launcher (nothing when there is none).
@@ -264,21 +302,31 @@ cmd_setup() {
 
 # do_remove: pick from what is installed at SCOPE and confirm (HELM_YES skips both), then uninstall PIECES.
 do_remove() {
+  ACTION=remove
   if [ -z "$PIECES$HELM_YES" ]; then
     need_claude
     load_list || die "${Y}○${R} claude plugin list failed: cannot tell what is installed."
-    here=; for p in $(catalog) $LEGACY; do at_scope "$(piece_id "$p")" && here="$here $p"; done
+    here=; for p in $(catalog) $LEGACY; do removable "$(piece_id "$p")" && here="$here $p"; done
     [ -n "$here" ] || { say "Nothing to remove from $(scope_word $SCOPE)."; return 0; }
     ask_pieces "${here# }" $here; drop_list
   fi
   PIECES=${PIECES:-$DEFAULT $LEGACY}
   check_pieces $(catalog) $LEGACY
   if [ -z "$HELM_YES" ]; then
+    if [ "$SCOPE" = user ]; then
+      say ''; for p in $PIECES; do
+        projects_with "$(piece_id "$p")" | while IFS= read -r d; do say "  $(piece_label "$p") is also installed in $d"; done
+      done
+    fi
     printf '\nRemove%s from %s? [y/N] ' "$(for p in $PIECES; do printf ' %s' "$(piece_label $p)"; done)" "$(scope_word $SCOPE)"
     read -r a || a=
     case $a in y|Y|yes) ;; *) say 'Nothing removed.'; return 0;; esac
   fi
-  for p in $PIECES; do uninstall_piece "$p"; done
+  [ "$SCOPE" != user ] || command -v jq >/dev/null 2>&1 || miss 'installs made inside single projects not checked: jq not found'
+  for p in $PIECES; do
+    [ "$SCOPE" != user ] || sweep_projects "$p"
+    uninstall_piece "$p"
+  done
   say "  ${D}.claude/ stays in place.${R}"
 }
 

@@ -100,6 +100,20 @@ printf '1\n\n' | run remove
 has "$T/out" 'Nothing to remove' && ! has "$T/calls" uninstall; check 'remove: nothing installed at the scope says so'
 printf '1\n\n' | STUB_FAIL='claude plugin list*' run remove; e=$?
 [ $e -ne 0 ] && has "$T/out" 'plugin list failed' && ! has "$T/calls" uninstall; check 'remove: a failed listing stops instead of claiming nothing is installed'
+if command -v jq >/dev/null 2>&1; then
+  mkdir -p "$T/a b" "$T/c"
+  printf '[{"id":"helm@helm","scope":"local","projectPath":"%s"},{"id":"helm@helm","scope":"local","projectPath":"%s"},{"id":"helm@helm","scope":"local","projectPath":"/gone/x"},{"id":"helm@helm","scope":"project","projectPath":"/shared/y"}]\n' "$T/a b" "$T/c" > "$T/list.json"
+  printf '2\n1\ny\n' | run remove
+  [ "$(grep -c 'plugin uninstall helm@helm --scope local' "$T/calls")" = 2 ] && has "$T/out" "also installed in $T/a b" && has "$T/out" '/gone/x: directory is gone' && has "$T/out" 'shared settings of /shared/y'; check 'remove: every project covers installs made inside single projects'
+  printf '2\n1\nn\n' | run remove
+  ! has "$T/calls" uninstall; check 'remove: every project declined removes nothing'
+  printf '1\n%s\n1\ny\n' "$T/c" | run remove
+  [ "$(grep -c 'plugin uninstall' "$T/calls")" = 1 ]; check 'remove: one project leaves the others alone'
+fi
+listed local helm@helm
+printf '1\n\n1\ny\n' | STUB_FAIL='claude plugin uninstall*' run remove
+has "$T/out" 'helm not removed (local)' && ! has "$T/out" 'helm not installed'; check 'remove: a failed uninstall is reported as a failure'
+unlisted
 { cat scripts/catalog.txt; printf 'demo|Demo tools|demo-tools@demo-market|acme/demo|a plain plugin'; } > "$T/catalog"
 export HELM_CATALOG="$T/catalog"
 printf '1\n\n1\n4\n' | run setup

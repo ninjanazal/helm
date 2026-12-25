@@ -17,6 +17,7 @@ helm is a Claude Code plugin of four skills. It has no hooks, tools or backgroun
 make setup     # asks: this project or every project, install or remove, and which entries of the list (Enter: helm, Matt Pocock skills, TokenEconomizer)
                # if TokenEconomizer is installed, setup turns its micro-skill facts on (microskills=on) for the chosen scope; they call a model every 3 sessions, and te config set microskills=envfacts keeps them free
 make remove    # lists what is installed there, helm included; pick, confirm, and it uninstalls
+               # "every project" also removes installs made inside single projects (needs jq)
 make status    # what is installed, and where
 ```
 
