@@ -6,7 +6,7 @@ mkdir -p "$T/bin"
 for c in claude git; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1 $2" = "plugin list" ] && cat "%s/list$([ "$3" = --json ] && echo .json)" 2>/dev/null\n[ "%s $1" = "claude --version" ] && echo "${STUB_VERSION-2.1.310} (Claude Code)"\n[ "$1 $2 $3" = "plugin marketplace list" ] && cat "%s/mlist" 2>/dev/null\n[ "%s $1" = "git clone" ] && ! case "%s $*" in $STUB_FAIL) true;; *) false;; esac && mkdir -p "$3/.git"\ncase "%s $*" in $STUB_FAIL) exit 1;; esac\nexit 0\n' "$c" "$T" "$T" "$c" "$T" "$c" "$c" "$c" "$c" > "$T/bin/$c"; chmod +x "$T/bin/$c"
 done
-export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_IN_TEST=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
+export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
 unset SCOPE FROM PIECES HELM_CATALOG HELM_YES STUB_FAIL STUB_VERSION
 fails=0; n=0
 ok()   { n=$((n+1)); printf 'ok   %s\n' "$1"; }
@@ -123,8 +123,6 @@ reset; sh scripts/helm.sh help > "$T/out" 2>&1
 # review fixes
 reset; STUB_FAIL='claude plugin install helm*' PIECES=helm sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -ne 0 ] && ! has "$T/out" 'Done' && has "$T/out" 'failed' && ok 'setup: a failed install is reported and exits non-zero' || bad 'setup: a failed install is reported and exits non-zero'
-reset; STUB_FAIL='claude plugin test*' sh scripts/helm.sh test > "$T/out" 2>&1; e=$?
-[ $e -ne 0 ] && ok 'test: failing plugin tests fail the run' || bad 'test: failing plugin tests fail the run'
 printf 'helm@helm\n  Scope: local\n' > "$T/list"
 printf '[{"id":"helm@helm","scope":"local","projectPath":"%s"}]\n' "$(pwd)" > "$T/list.json"
 reset; SCOPE=local sh scripts/helm.sh install helm < /dev/null > "$T/out" 2>&1

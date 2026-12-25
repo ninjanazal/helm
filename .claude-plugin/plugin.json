@@ -1,20 +1,15 @@
 {
   "name": "helm",
   "version": "0.2.0",
-  "description": "Steer Claude Code sessions: a live deck pane and a prompt builder.",
+  "description": "Four skills for Claude Code sessions: brief, fresh-start, commit and mr.",
   "license": "MIT",
-  "dependencies": ["mattpocock-skills@claude-plugins-official"],
-  "types": "./types/index.d.ts",
   "author": {
     "name": "Eurico Martins"
   },
   "repository": "https://github.com/ninjanazal/helm",
   "keywords": [
-    "agents",
-    "subagents",
-    "pane",
-    "orchestration",
-    "code-search",
-    "prompts"
+    "prompts",
+    "handoff",
+    "commit"
   ]
 }

@@ -1,4 +1,4 @@
-# helm: set up the plugin and its companion plugin (Matt Pocock skills).
+# helm: set up the plugin and the other plugins in scripts/catalog.txt.
 # Run `make` to see the targets. setup and remove ask what to do; the work is in scripts/helm.sh.
 
 HELM := sh scripts/helm.sh

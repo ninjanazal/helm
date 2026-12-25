@@ -2,6 +2,6 @@
 #   name|label|plugin id|marketplace source|description
 # name: lowercase letters and digits. source: a GitHub owner/repo or git URL, or - when Claude Code already knows the marketplace.
 # helm and tokeneconomizer have their own install steps in helm.sh; any other line installs as a plain plugin.
-helm|helm plugin|helm@helm|ninjanazal/helm|usage bar, prompt builder, project knowledge
+helm|helm plugin|helm@helm|ninjanazal/helm|skills: brief, fresh-start, commit, mr
 mattpocock|Matt Pocock skills|mattpocock-skills@claude-plugins-official|-|workflow skills: diagnose, review, TDD
 tokeneconomizer|TokenEconomizer|tokeneconomizer@tokeneconomizer|https://github.com/microsoft/TokenEconomizer.git|prunes unused tools, learns repo facts

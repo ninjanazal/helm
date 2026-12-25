@@ -6,8 +6,8 @@
 #   BUDGET=1     max USD per run (claude --max-budget-usd)       CLAUDE=claude   binary (tests point it at a stub)
 # Isolation: both arms use the same flags and a fresh copy of bench/fixture in a temp dir. The only difference is
 # --plugin-dir <repo> in the helm arm. The large-* tasks run on bench/fixture-large (named in the task's `fixture` file).
-# ARMS="helm baseline" by default; add helm-nolean (helm with lean mode pinned off by .claude/helm/lean) to measure lean alone.
-# Both arms enable helm's dependencies (mattpocock-skills) via the same --settings enabledPlugins, so the delta is helm alone.
+# ARMS="helm baseline" by default.
+# Both arms enable mattpocock-skills via the same --settings enabledPlugins, so the delta is helm alone.
 # --setting-sources project + --strict-mcp-config keep user settings, plugins
 # and MCP servers out of both arms; --no-session-persistence keeps your ~/.claude free of bench sessions.
 
@@ -50,8 +50,7 @@ one() { # one <task> <arm> <run>
   [ -d "$B/tasks/$task/seed" ] && cp -R "$B/tasks/$task/seed/." "$P/work/"   # per-task files (e.g. recorded decisions), same in both arms
   (cd "$P/work" && git init -q && git add -A && git -c user.name=bench -c user.email=bench@helm.invalid commit -qm fixture) || die "git init failed"
   plugin=; tools="Bash,Read,Edit,Write,Glob,Grep"
-  case $arm in helm|helm-nolean) plugin=$ROOT; tools="$tools,mcp__helm__knowledge,mcp__helm__table";; esac   # helm's own read-only tools, or its memory could never be used
-  [ "$arm" = helm-nolean ] && { mkdir -p "$P/work/.claude/helm"; printf off > "$P/work/.claude/helm/lean"; }
+  [ "$arm" = helm ] && plugin=$ROOT
   start=$(date +%s)
   # shellcheck disable=SC2086
   (cd "$P/work" && ${BENCH_TIMEOUT:+timeout $BENCH_TIMEOUT} "$CLAUDE" -p "$(cat "$B/tasks/$task/prompt.md")" --output-format json \

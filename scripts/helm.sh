@@ -259,7 +259,7 @@ cmd_setup() {
     case $p in helm) helm_action;; *) install_piece "$p";; esac || failed="$failed $p"
   done
   [ -n "$failed" ] && die "${Y}✘${R} failed:$failed (see above)"
-  printf '\n%s✔ Done.%s In Claude Code: %s/reload-plugins%s, then %s/helm:help%s.\n' "$G" "$R" "$B" "$R" "$B" "$R"
+  printf '\n%s✔ Done.%s In Claude Code: %s/reload-plugins%s, then %s/helm:brief%s.\n' "$G" "$R" "$B" "$R" "$B" "$R"
 }
 
 # do_remove: pick from what is installed at SCOPE and confirm (HELM_YES skips both), then uninstall PIECES.
@@ -313,11 +313,7 @@ tailed() {
   [ $rc -eq 0 ] && printf '%s\n' "$out" | tail -"$n" || printf '%s\n' "$out"
   return $rc
 }
-cmd_test() {
-  need_claude
-  (cd "$ROOT" && claude plugin test .) || exit 1
-  [ -n "$HELM_IN_TEST" ] || tailed 1 sh "$ROOT/scripts/helm.test.sh" || exit 1
-}
+cmd_test() { tailed 1 sh "$ROOT/scripts/helm.test.sh"; }
 cmd_check() { cmd_validate && cmd_test; }
 # bench: A/B helm vs baseline on the fixture tasks. TASKS= RUNS= MODEL= EFFORT= DRY=1 REPORT=1 (report only).
 cmd_bench() {
@@ -335,7 +331,7 @@ cmd_help() {
   printf '    %smake status%s   what is installed, and where\n' "$C" "$R"
   printf '    %smake check%s    validate the plugin and run the tests\n' "$C" "$R"
   printf '    %smake bench%s    A/B helm vs baseline on a fixed task suite %s(spends API credits; DRY=1 lists the runs)%s\n' "$C" "$R" "$D" "$R"
-  printf '\n  %sThen in Claude Code: /reload-plugins, then /helm:help%s\n\n' "$D" "$R"
+  printf '\n  %sThen in Claude Code: /reload-plugins, then /helm:brief%s\n\n' "$D" "$R"
 }
 
 verb=${1:-help}; [ $# -gt 0 ] && shift
