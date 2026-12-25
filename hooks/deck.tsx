@@ -7,14 +7,11 @@ import type { DeckDone, DeckState } from '../types'
 import { readLevel } from './lean'
 import { readLevel as readCalm } from './calm'
 import { readLevel as readTesting } from './testing'
-import { readAdvisorModel } from './advisor'
 import { trackerFor } from './pipeline'
 import { judgeDue, runJudge } from './judge'
 import { runTitle } from './title'
 import type { parseVerdict } from './judge'
 import { projectRoot } from './root'
-import { herdrTabName, inHerdr } from './herdr'
-import { liveBeat, livePeers, liveRefresh, liveState } from './live'
 
 /**
  * The deck: the session's figures, shown as one dim row above the prompt (`readout`). Every figure comes from the
@@ -32,7 +29,6 @@ let running = false
 let scrolling = false
 /** Repo set up by /setup-matt-pocock-skills; refreshed at session start and on each prompt. */
 let tracker = false
-let herdr = false
 /** The focus judge: one nested call at a time, the turn of the last attempt (kept even when it fails), the last prompts it reads. */
 let judging = false
 let lastTry: number | undefined
@@ -59,19 +55,6 @@ function addFeed(s: DeckState, f: Omit<FeedItem, 'at'>, at: number): DeckState {
   return { ...s, feed: [...s.feed, { ...f, at }].slice(-20) }
 }
 
-// Coordination with other sessions in this folder (live.ts): the deck shows the peers and whom this session waits for.
-let liveView: Pick<DeckData, 'peers' | 'waitingOn'> = {}
-const livePeersNow = () => liveView
-
-/** Heartbeat: keeps this session's entry live, with the current task title, and refreshes the peers shown. */
-export async function liveSync($: EngineInterface) {
-  if (!deckIsOn) return
-  const s = await read($, state_)
-  await liveBeat($, s.title ?? s.task ?? '')
-  await liveRefresh($)
-  liveView = livePeers(await $.clock.now())
-}
-
 async function poll($: EngineInterface) {
   const cwd = await $.session.cwd().catch(() => undefined)
   const opts = cwd ? { cwd, timeoutMs: 3000 } : { timeoutMs: 3000 }
@@ -91,10 +74,6 @@ async function poll($: EngineInterface) {
   await quiet(async () => {
     const testing = await readTesting($)
     await set($, s => (s.testing === testing ? s : { ...s, testing }))
-  })
-  await quiet(async () => {
-    const advisorModel = await readAdvisorModel($)
-    await set($, s => (s.advisorModel === advisorModel ? s : { ...s, advisorModel }))
   })
   await quiet(async () => {
     const r = await $.process.run(['git', 'status', '--porcelain', '-b'], opts)
@@ -125,8 +104,6 @@ function view(s: DeckState): DeckData {
     drift: driftOf({ ctxPct: pct, local: localTopic(s.taskTerms, s.recent, touchedPaths(s)), turns: s.turns, compactions: s.compactions, judge: s.judge }),
     running,
     tracker,
-    herdr,
-    ...livePeersNow(),
   }
 }
 
@@ -141,7 +118,6 @@ export const registerDeck: Register = on => {
     if (!(e as { agentId?: string }).agentId) {
       running = true
       const now = await $.clock.now()
-      if (deckIsOn) await quiet(() => liveState($, 'working'))
       await quiet(() => set($, s => ({ ...s, curDone: false, ask: undefined, cur: { ask: s.ask, cost0: s.cost, seq: '', at: now, tok0: totalTok(s), whole: 0, edits: 0 } })))
     }
     return next(e)
@@ -203,7 +179,6 @@ export async function deckStart($: EngineInterface) {
   await quiet(async () => { stored = await $.store.get(await onKey($)) })
   deckIsOn = isDeckOn(stored)
   await quiet(async () => { tracker = await trackerFor($) })
-  await quiet(async () => { herdr = await inHerdr($) })
   // /clear and /new fire session.start again: only the newest registration's timers do work.
   const gen = ++tickGen
   // The pet: a frame every 250 ms while a turn runs, one every 1.5 s when idle (each redraws the band).
@@ -212,7 +187,6 @@ export async function deckStart($: EngineInterface) {
   // The carousel: one cell per 250 ms, only while the last band drawn overflowed.
   $.clock.every(250, () => void (gen === tickGen && deckIsOn && scrolling && quiet(() => update($, scroll, n => n + 1))))
   $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => poll($))))
-  $.clock.every(5000, () => void (gen === tickGen && deckIsOn && quiet(() => liveSync($))))
   if (deckIsOn) void poll($)
 }
 
@@ -243,7 +217,6 @@ export async function deckPrompt($: EngineInterface, e: { text: string; isMeta?:
       const s2 = { ...s, recent }
       return after - before > 0.25 && after > 0.6 ? addFeed(s2, { kind: 'topic', text: e.text.trim().slice(0, 40), tone: 'warn' }, now) : s2
     })
-    if (named) void herdrTabName($, named)
     if (named && auto !== undefined) void maybeTitle($, e.text, auto, named)
     if (t.length >= 3) lastAsks = [...lastAsks, e.text.trim().replace(/\s+/g, ' ').slice(0, 200)].slice(-3)
     void maybeJudge($)
@@ -308,7 +281,6 @@ export async function deckTurnDone($: EngineInterface, e: { agentId?: string }) 
     const done: DeckDone = { n, seq: s.cur.seq, tok: totalTok(s) - s.cur.tok0, ms: now - s.cur.at, ...verdict(s.cur), ask: s.cur.ask, cost: spent }
     return { ...s, turns: n, cost: cost ?? s.cost, curDone: true, history: [...(s.history ?? []), done].slice(-8), ctxSeries: addCtx(s.ctxSeries, s.ctx ? ctxPct(s) : undefined) }
   }))
-  if (deckIsOn) await quiet(() => liveState($, 'idle'))
 }
 
 /** A sub agent's step: counted on its own card, never in the main-session totals (see applyStep). */
@@ -420,9 +392,7 @@ export function applyTitle(s: DeckState, t: string | undefined, at: number | und
 async function maybeTitle($: EngineInterface, text: string, at: number, heuristic: string) {
   await quiet(async () => {
     const t = await runTitle($, text)
-    let applied = false
-    await set($, s => { const n = applyTitle(s, t, at, heuristic); applied = n !== s; return n })
-    if (applied) await herdrTabName($, t)
+    await set($, s => applyTitle(s, t, at, heuristic))
   })
 }
 
@@ -437,7 +407,6 @@ export async function deckTask($: EngineInterface, text?: string, title?: string
   if (text?.trim()) { lastTry = undefined; lastAsks = [] }
   await set($, s => ({ ...anchorTask(s, text, title, now), check }))
   const name = titleOf(title) ?? (text?.trim() ? autoTitle(text.trim()) : undefined)
-  void herdrTabName($, name)
   if (text?.trim() && !titleOf(title) && name) void maybeTitle($, text, now, name)
   return `Deck task set: ${text?.trim() || titleOf(title) || ''}`
 }

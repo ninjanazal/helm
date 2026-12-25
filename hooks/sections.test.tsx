@@ -5,7 +5,7 @@ import { calmText } from './calm'
 import { pipelineText } from './pipeline'
 
 // helm's standing sections at their largest level: lean full, testing (largest), calm on, the rules section.
-// Measured 1359 bytes after workload and advisor were removed and the pipeline cut to three rules (2026-12-12).
+// Measured 1359 bytes after two older sections were removed and the pipeline cut to three rules (2026-12-12).
 // The knowledge section has its own 600-byte cap (hooks/knowledge.test.tsx).
 const BUDGET = 1380
 const bytes = (s?: string) => new TextEncoder().encode(s ?? '').length

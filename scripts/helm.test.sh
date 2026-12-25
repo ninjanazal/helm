@@ -7,12 +7,20 @@ for c in claude git; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1 $2" = "plugin list" ] && cat "%s/list$([ "$3" = --json ] && echo .json)" 2>/dev/null\n[ "%s $1" = "claude --version" ] && echo "${STUB_VERSION-2.1.310} (Claude Code)"\n[ "$1 $2 $3" = "plugin marketplace list" ] && cat "%s/mlist" 2>/dev/null\n[ "%s $1" = "git clone" ] && ! case "%s $*" in $STUB_FAIL) true;; *) false;; esac && mkdir -p "$3/.git"\ncase "%s $*" in $STUB_FAIL) exit 1;; esac\nexit 0\n' "$c" "$T" "$T" "$c" "$T" "$c" "$c" "$c" "$c" > "$T/bin/$c"; chmod +x "$T/bin/$c"
 done
 export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_IN_TEST=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
-unset SCOPE FROM PIECES HELM_YES STUB_FAIL STUB_VERSION
+unset SCOPE FROM PIECES HELM_CATALOG HELM_YES STUB_FAIL STUB_VERSION
 fails=0; n=0
 ok()   { n=$((n+1)); printf 'ok   %s\n' "$1"; }
 bad()  { n=$((n+1)); fails=$((fails+1)); printf 'FAIL %s\n' "$1"; [ -f "$T/out" ] && sed 's/^/     | /' "$T/out"; }
 has()  { grep -q -- "$2" "$1"; }
 reset() { : > "$T/calls"; : > "$T/out"; rm -rf "$T/tedir" "$T/tehome"; }
+# listed <scope> <id…>: what the stub claude reports as installed for this directory.
+listed() {
+  s=$1 sep=; shift
+  { printf '['; for i in "$@"; do printf '%s{"id":"%s","scope":"%s","projectPath":"%s"}' "$sep" "$i" "$s" "$(pwd)"; sep=,; done; printf ']\n'; } > "$T/list.json"
+  for i in "$@"; do printf '%s\n  Scope: %s\n\n\n\n' "$i" "$s"; done > "$T/list"
+}
+unlisted() { rm -f "$T/list" "$T/list.json"; }
+MP_ID=mattpocock-skills@claude-plugins-official
 run()  { reset; HELM_INTERACTIVE=1 sh scripts/helm.sh "$@" > "$T/out" 2>&1; }
 
 printf '1\n\n' | run setup
@@ -26,20 +34,26 @@ printf '2\n\n' | run setup
   && has "$T/calls" 'install helm --marketplace .* --scope user' \
   && ok 'setup: every project installs everything there' || bad 'setup: every project installs everything there'
 
-printf '1\n\n2\ny\n' | run setup
-has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'marketplace remove i-have-adhd' && has "$T/calls" 'marketplace remove helm' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
+listed local helm@helm $MP_ID i-have-adhd@i-have-adhd
+printf '1\n\n2\n\ny\n' | run setup
+unlisted
+has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
   && ok 'setup: remove choice removes after confirm' || bad 'setup: remove choice removes after confirm'
 
 printf '[{"id":"i-have-adhd@i-have-adhd","scope":"user"}]\n' > "$T/list.json"
-printf '1\n\n2\ny\n' | run setup
-! has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove keeps the marketplace while installed elsewhere' || bad 'setup: remove keeps the marketplace while installed elsewhere'
+printf '1\n\n2\ny\n' | PIECES=adhd run setup
+has "$T/calls" 'uninstall i-have-adhd' && ! has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove keeps the marketplace while installed elsewhere' || bad 'setup: remove keeps the marketplace while installed elsewhere'
 rm -f "$T/list.json"
-export STUB_FAIL='claude plugin list*'; printf '1\n\n2\ny\n' | run setup; unset STUB_FAIL; ! has "$T/calls" 'marketplace remove' && ok 'setup: remove keeps the marketplace when listing fails' || bad 'setup: remove keeps the marketplace when listing fails'
+printf '1\n\n2\ny\n' | PIECES=adhd run setup
+has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove drops the marketplace once installed nowhere' || bad 'setup: remove drops the marketplace once installed nowhere'
+export STUB_FAIL='claude plugin list*'; printf '1\n\n2\ny\n' | PIECES=adhd run setup; unset STUB_FAIL; has "$T/calls" 'uninstall i-have-adhd' && ! has "$T/calls" 'marketplace remove' && ok 'setup: remove keeps the marketplace when listing fails' || bad 'setup: remove keeps the marketplace when listing fails'
 
 reset; PIECES=adhd sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -ne 0 ] && ! has "$T/calls" 'i-have-adhd' && has "$T/out" 'unknown piece: adhd' && ok 'setup: PIECES=adhd is rejected' || bad 'setup: PIECES=adhd is rejected'
 
-printf '1\n\n2\nn\n' | run setup
+listed local helm@helm
+printf '1\n\n2\n\nn\n' | run setup
+unlisted
 ! has "$T/calls" uninstall && ok 'setup: remove declined removes nothing' || bad 'setup: remove declined removes nothing'
 
 mkdir -p "$T/proj"
@@ -57,11 +71,45 @@ has "$T/out" 'not a choice' && has "$T/calls" 'install helm' \
 reset; sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -eq 1 ] && has "$T/out" 'make remove' && ! has "$T/calls" uninstall && ok 'remove: no tty refuses' || bad 'remove: no tty refuses'
 
-printf '1\n\ny\n' | run remove
+listed local helm@helm
+printf '1\n\n\ny\n' | run remove
 has "$T/calls" 'plugin uninstall helm@helm --scope local' && ok 'remove: confirmed removes' || bad 'remove: confirmed removes'
 
-printf '1\n\nn\n' | run remove
-! has "$T/calls" uninstall && ok 'remove: declined removes nothing' || bad 'remove: declined removes nothing'
+printf '1\n\n\nn\n' | run remove
+unlisted
+has "$T/out" 'Nothing removed' && ! has "$T/calls" uninstall && ok 'remove: declined removes nothing' || bad 'remove: declined removes nothing'
+
+# picking from the catalog
+check() { if [ $? -eq 0 ]; then ok "$1"; else bad "$1"; fi; }
+installs() { grep -c 'plugin install' "$T/calls"; }
+printf '1\n\n1\n2\n' | run setup
+[ "$(installs)" = 1 ] && has "$T/calls" "plugin install $MP_ID --scope local" && has "$T/out" 'not installed'; check 'setup: picking one installs only that one (local)'
+printf '2\n1\n2 1 2\n' | run setup
+[ "$(installs)" = 2 ] && has "$T/calls" "plugin install $MP_ID --scope user" && has "$T/calls" 'install helm --marketplace .* --scope user'; check 'setup: picks work for every project, a repeat counts once'
+printf '1\n\n1\n\n' | run setup
+[ "$(installs)" = 3 ]; check 'setup: Enter installs all three'
+printf '1\n\n1\n1 9\n*\n0\n2\n' | run setup
+[ "$(grep -c 'not a choice' "$T/out")" = 3 ] && [ "$(installs)" = 1 ] && has "$T/calls" "plugin install $MP_ID"; check 'setup: an unknown number is re-asked and installs nothing'
+for sc in local user; do
+  listed $sc helm@helm $MP_ID
+  if [ $sc = local ]; then printf '1\n\n1\ny\n'; else printf '2\n1\ny\n'; fi | run remove
+  has "$T/calls" "plugin uninstall helm@helm --scope $sc" && [ "$(grep -c 'plugin uninstall' "$T/calls")" = 1 ] && ! has "$T/out" TokenEconomizer; check "remove: helm alone leaves the others, and lists only what is installed ($sc)"
+done
+unlisted
+printf '1\n\n' | run remove
+has "$T/out" 'Nothing to remove' && ! has "$T/calls" uninstall; check 'remove: nothing installed at the scope says so'
+printf '1\n\n' | STUB_FAIL='claude plugin list*' run remove; e=$?
+[ $e -ne 0 ] && has "$T/out" 'plugin list failed' && ! has "$T/calls" uninstall; check 'remove: a failed listing stops instead of claiming nothing is installed'
+{ cat scripts/catalog.txt; printf 'demo|Demo tools|demo-tools@demo-market|acme/demo|a plain plugin'; } > "$T/catalog"
+export HELM_CATALOG="$T/catalog"
+printf '1\n\n1\n4\n' | run setup
+[ "$(installs)" = 1 ] && has "$T/calls" 'marketplace add acme/demo' && has "$T/calls" 'plugin install demo-tools@demo-market --scope local'; check 'catalog: a new line installs, marketplace first'
+printf '1\n\n1\n\n' | run setup
+[ "$(installs)" = 3 ] && ! has "$T/calls" demo-tools; check 'catalog: a new line is not part of the Enter default'
+listed local demo-tools@demo-market
+printf '1\n\n1\ny\n' | run remove
+has "$T/calls" 'plugin uninstall demo-tools@demo-market --scope local' && ! has "$T/calls" 'marketplace remove'; check 'catalog: a new line removes'
+unlisted; unset HELM_CATALOG
 
 reset; PATH=/usr/bin:/bin sh scripts/helm.sh status > "$T/out" 2>&1; e=$?
 [ $e -eq 0 ] && [ "$(grep -c '○' "$T/out")" -ge 3 ] && ok 'status: works without claude' || bad 'status: works without claude'

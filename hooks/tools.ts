@@ -8,7 +8,6 @@ import { KNOW_READ, KNOW_WRITE, knowledgeSet } from './knowledge'
 import { deckData, deckOpenNow, deckReset, deckSet, deckTask } from './deck'
 import { titleOf } from './deck-core'
 import { tableTool } from './tables'
-import { syncTool } from './live'
 
 /**
  * helm's tools. Each helm skill that needs one calls these and shows its text as is: the tool does the work,
@@ -116,20 +115,6 @@ export async function registerHelmTools($: EngineInterface): Promise<void> {
     isDeferred: true,
   })
   await $.tool.register({
-    name: 'sync',
-    description:
-      'Coordinate with other sessions in this folder. action: peers (who is here), signal name (say work is ready), wait [name] (block up to 60 s until peers are done or name is signalled; returns go or still waiting).',
-    inputSchema: {
-      type: 'object',
-      required: ['action'],
-      properties: {
-        action: { type: 'string', enum: ['peers', 'signal', 'wait'] },
-        name: { type: 'string' },
-      },
-    },
-    isDeferred: true,
-  })
-  await $.tool.register({
     name: 'set_task',
     description:
       'Save the approved prompt as the task and set deck task to goal. Only after user approval.',
@@ -177,10 +162,6 @@ export async function handleHelmTool($: EngineInterface, tool: string, args: Rec
   if (tool === 'mcp__helm__knowledge') {
     const d = str(args.action) === 'retro' ? await deckData($).catch(() => undefined) : undefined
     return toolText(await knowledgeSet($, d ? { ...args, feed: d.feed ?? [], touched: d.touched ?? [] } : args))
-  }
-  if (tool === 'mcp__helm__sync') {
-    const r = await syncTool($, args)
-    return toolText(r.text, r.error)
   }
   if (tool === 'mcp__helm__table') return toolText(await tableTool($, args))
   if (tool === 'mcp__helm__set_task') {

@@ -18,11 +18,6 @@ export type FeedItem = { at: number; kind: 'find' | 'read' | 'edit' | 'run' | 't
 export type DeckSkill = { name: string; at: number; via: 'tool' | 'command' }
 
 export type DeckData = {
-  /** Other live sessions in this folder, and the titles this session waits for (see live.ts). */
-  peers?: { title: string; state: string }[]
-  waitingOn?: string[]
-  /** The session runs inside herdr (see herdr.ts). */
-  herdr?: boolean
   task?: string
   /** A short name for the task, shown in place of the prompt. */
   title?: string
@@ -39,12 +34,12 @@ export type DeckData = {
   calm?: 'off' | 'on'
   /** helm's testing level, as stored. */
   testing?: 'off' | 'light' | 'thorough'
-  /** The model the built-in advisor runs on (Claude Code's `advisorModel` setting). */
-  advisorModel?: string
   /** The task's pass/fail check command, detected when the task was set. */
   check?: string
   /** Cumulative sub-agent tokens. */
   delegated?: number
+  /** Every sub-agent token, cache reads included, for the band's totals. */
+  agentTokens?: { in: number; out: number }
   branch?: string
   /** Working tree vs HEAD: changed files (tracked and untracked) and the tracked lines added and removed. */
   changes?: { files: number; added: number; removed: number }
@@ -107,6 +102,12 @@ export function tokenSplit(t: DeckData['tokens']): { in: number; out: number; to
   return { in: i, out: t.output, total: i + t.output }
 }
 
+/** Every token the session processed: cache reads and sub agents included. */
+export function tokenAll(d: Pick<DeckData, 'tokens' | 'agentTokens'>): { in: number; out: number } {
+  const t = d.tokens
+  return { in: t.input + t.cacheWrite + t.cacheRead + (d.agentTokens?.in ?? 0), out: t.output + (d.agentTokens?.out ?? 0) }
+}
+
 export function fmtTok(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`
   if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`
@@ -135,9 +136,10 @@ export function petFace(running: boolean, ctx: number | undefined, frame: number
 }
 
 /**
- * The one-row band under the prompt: icon + figure for model and effort, lines added and removed, context, 5h and
- * week usage (with the time to each reset when `now` is given), tokens in and out, and what else is at work (running sub agents, herdr when detected), the pet at
- * the far right. Categories sit apart (model | lines | usage | tokens | at work), their figures close. Labels are dim,
+ * The one-row band under the prompt: icon + figure for model and effort, a gauge and figure for context (used/window and %), 5h and week
+ * usage (with the time to each reset when `now` is given), and all tokens in and out (cache reads and sub agents too), the pet at the far right.
+ * While a turn runs, a light sweeps the context gauge and the token arrows blink.
+ * Categories sit apart (model | usage | tokens), their figures close. Labels are dim,
  * values coloured (a % is green, warning from 70, error from 90). Missing figures are left out. Blank space (no rule) fills
  * the gap so the pet sits at the right edge. When `w` is short the figures scroll left as a loop (one cell per `scroll` step, after a short
  * hold at the start); the pet stays where it is and is driven by `frame` alone.
@@ -153,18 +155,6 @@ export function readout(d: DeckData, w: number, frame = 0, scroll = 0, now?: num
   const loop: Line = [...text, { t: ' '.repeat(SCROLL_GAP) }]
   const win = [...cells(loop, at, Math.min(at + room, cycle)), ...(at + room > cycle ? cells(loop, 0, at + room - cycle) : [])]
   return [...win, { t: ' ' }, pet]
-}
-
-const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
-const familyRank = (m: string | undefined): number => {
-  const f = m?.match(/haiku|sonnet|opus|fable/i)?.[0].toLowerCase()
-  return f ? FAMILIES.indexOf(f) : -1
-}
-
-/** True when the advisor's model family ranks below the session model's (haiku < sonnet < opus < fable); unknown never warns. */
-export function advisorWeaker(model: string | undefined, advisor: string | undefined): boolean {
-  const m = familyRank(model), a = familyRank(advisor)
-  return m >= 0 && a >= 0 && a < m
 }
 
 /** True when the figures don't fit in `w` cells, so the band scrolls. */
@@ -191,29 +181,29 @@ function cells(l: Line, from: number, to: number): Line {
 
 function bandParts(d: DeckData, w: number, frame: number, now?: number): { text: Line; pet: Seg; room: number } {
   const ico = (t: string, c?: string): Seg => ({ t: t + ' ', c: c ?? 'subtle' })
-  const pct = (icon: string, label: string, p: number, left = ''): Line => {
+  const gauge = (v: number, n: number, sweep: boolean): Line => {
+    const b = bar(v / 100, n, level(v)), at = frame % n
+    return sweep ? [...cells(b, 0, at), ...cells(b, at, at + 1).map(s => ({ ...s, c: 'claude', b: true })), ...cells(b, at + 1, n)] : b
+  }
+  const pct = (label: string, p: number, n: number, left = '', size = '', sweep = false): Line => {
     const v = Math.round(p)
-    return [ico(icon), { t: label + ' ', d: true }, { t: `${v}%`, c: level(v), b: v >= 70 }, ...(left ? [{ t: left, d: true }] : [])]
+    return [{ t: label + ' ', d: true }, ...gauge(v, n, sweep), { t: ' ' }, ...(size ? [{ t: size + ' ', c: 'subtle' }] : []), { t: `${v}%`, c: level(v), b: v >= 70 }, ...(left ? [{ t: left, d: true }] : [])]
   }
   const ctx = d.ctx?.percent ?? (d.ctx?.tokens && d.ctx.window ? (100 * d.ctx.tokens) / d.ctx.window : undefined)
   const five = limitPct(d, /five|5h/i)
   const week = limitPct(d, /seven|week|7d/i)
-  const tk = tokenSplit(d.tokens)
+  const tk = tokenAll(d)
+  const arrow = (t: string): Seg => (d.running && frame % 4 < 2 ? { t, c: 'claude', b: true } : { t, c: 'suggestion' })
   const model: Line = []
   if (d.model) model.push({ t: d.model, c: 'claude', b: true })
   if (d.effort) model.push({ t: (model.length ? ' · ' : '') + d.effort, c: 'suggestion' })
-  const agents = (d.agents ?? []).filter(a => a.endedAt === undefined).length
   // `group`: items of one category sit two cells apart, categories five
   const items: { key: string; group: number; line: Line | undefined }[] = [
     { key: 'model', group: 0, line: model.length ? [ico('✦', 'claude'), ...model] : undefined },
-    { key: 'advisor', group: 0, line: d.advisorModel ? [ico('⌕', 'claude'), { t: d.advisorModel, c: 'claude' }, ...(advisorWeaker(d.model, d.advisorModel) ? [{ t: ' ⚠', c: 'warning', b: true }] : [])] : undefined },
-    { key: 'lines', group: 1, line: d.changes && (d.changes.added || d.changes.removed) ? [ico('✎'), { t: `+${d.changes.added}`, c: 'success' }, { t: ' ' }, { t: `−${d.changes.removed}`, c: 'error' }] : undefined },
-    { key: 'ctx', group: 2, line: ctx !== undefined ? pct('◐', 'ctx', ctx) : undefined },
-    { key: '5h', group: 2, line: five !== undefined ? pct('◷', '5h', five, resetLeft(d, /five|5h/i, now)) : undefined },
-    { key: 'wk', group: 2, line: week !== undefined ? pct('▦', 'wk', week, resetLeft(d, /seven|week|7d/i, now)) : undefined },
-    { key: 'tok', group: 3, line: tk.total > 0 ? [{ t: '↓ ', c: 'suggestion' }, { t: fmtTok(tk.in), c: 'subtle' }, { t: ' in', d: true }, { t: '  ' }, { t: '↑ ', c: 'suggestion' }, { t: fmtTok(tk.out), c: 'subtle' }, { t: ' out', d: true }] : undefined },
-    { key: 'agents', group: 4, line: agents > 0 ? [ico('⌬', 'claude'), { t: `${agents} agent${agents > 1 ? 's' : ''}`, c: 'claude', b: true }] : undefined },
-    { key: 'herdr', group: 4, line: d.herdr ? [ico('⬢'), { t: 'herdr', d: true }] : undefined },
+    { key: 'ctx', group: 1, line: ctx !== undefined ? pct('ctx', ctx, 8, '', d.ctx?.tokens && d.ctx.window ? `${fmtTok(d.ctx.tokens)}/${fmtTok(d.ctx.window)}` : '', d.running) : undefined },
+    { key: '5h', group: 1, line: five !== undefined ? pct('5h', five, 5, resetLeft(d, /five|5h/i, now)) : undefined },
+    { key: 'wk', group: 1, line: week !== undefined ? pct('wk', week, 5, resetLeft(d, /seven|week|7d/i, now)) : undefined },
+    { key: 'tok', group: 2, line: tk.in + tk.out > 0 ? [arrow('↓ '), { t: fmtTok(tk.in), c: 'subtle' }, { t: ' in', d: true }, { t: '  ' }, arrow('↑ '), { t: fmtTok(tk.out), c: 'subtle' }, { t: ' out', d: true }] : undefined },
   ]
   const shown = items.filter(i => i.line)
   const join = (xs: typeof shown): Line => xs.flatMap((x, i) => (i ? [{ t: x.group === xs[i - 1]!.group ? '  ' : '     ' }, ...x.line!] : x.line!))
@@ -459,7 +449,7 @@ export function agentStep(list: DeckAgent[], id: string, x: { model: string; tok
 }
 
 export type StepUsage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
-type StepState = { tokens: DeckData['tokens']; agents?: DeckAgent[]; model?: string; effort?: string; delegated?: number }
+type StepState = { tokens: DeckData['tokens']; agents?: DeckAgent[]; model?: string; effort?: string; delegated?: number; agentTokens?: { in: number; out: number } }
 
 /**
  * One model step, routed: a sub agent's (it has `agentId`) goes to its own card only; the main loop's sets the
@@ -468,7 +458,8 @@ type StepState = { tokens: DeckData['tokens']; agents?: DeckAgent[]; model?: str
 export function applyStep<S extends StepState>(s: S, e: { agentId?: string; model: string; effort?: unknown }, u: StepUsage | undefined, now: number, info?: { task?: string; type?: string }): S {
   if (e.agentId) {
     const tokens = u ? u.input_tokens + u.cache_creation_input_tokens + u.output_tokens : 0
-    return { ...s, delegated: (s.delegated ?? 0) + tokens, agents: agentStep(s.agents ?? [], e.agentId, { model: e.model, tokens, now, effort: e.effort === undefined ? undefined : String(e.effort), ...info }) }
+    const all = { in: (s.agentTokens?.in ?? 0) + (u ? u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens : 0), out: (s.agentTokens?.out ?? 0) + (u?.output_tokens ?? 0) }
+    return { ...s, delegated: (s.delegated ?? 0) + tokens, agentTokens: all, agents: agentStep(s.agents ?? [], e.agentId, { model: e.model, tokens, now, effort: e.effort === undefined ? undefined : String(e.effort), ...info }) }
   }
   return {
     ...s,

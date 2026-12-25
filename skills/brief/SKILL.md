@@ -76,9 +76,6 @@ Fix it, don't just flag it, if any of these is true:
 - It uses all-caps emphasis (IMPORTANT, MUST), a bare "never" with no reason, or a review filter like "be
   conservative". Rewrite plainly, give the reason, and name what to report. A rule with no exceptions is a hook, not louder text.
 
-## 4c. Ask the advisor about the draft
-If you have the built-in `advisor` tool, call it once on the draft before showing it, and fold its answer into the prompt.
-
 ## 5. Get it approved
 Show the prompt in one fenced block, then one line: "Approve it, edit it, or change the scope?"
 - If they edit: apply the edits, re-check step 4, and show it again.

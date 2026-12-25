@@ -4,25 +4,26 @@
 
 helm is a Claude Code plugin:
 
-- **Usage band:** one row under the prompt, just above the mode label with a blank row over it (above the prompt on desktop, VS Code and mobile), no pane. Left to right, each with an icon and each category apart: model and effort; lines added and removed vs HEAD; context %, 5h and week usage %; total tokens (no cost); running sub agents (`⌬`); `⬢ herdr` appears when the session runs inside herdr, and helm then tells Claude to run `herdr --skill` to manage other agents. Values are coloured: a % is green, yellow from 70, red from 90. A thin rule fills the space before the pet at the far right, which animates (it works with a spinner while a turn runs, sleeps with `z zZ zZz` when idle, is startled at 70% context and out at 90%). When it is too narrow, tokens go first, then herdr, the week, agents, sessions and the model; the pet stays. Behind it helm still tracks drift, the task and skill hints, and sends the retro hint (⚡) as one note per reason.
+- **Usage band:** one row under the prompt, just above the mode label with a blank row over it (above the prompt on desktop, VS Code and mobile), no pane. Left to right, each with an icon and each category apart: model and effort; a gauge each for context (used/window and %), 5h and week usage % with the time to their reset; all tokens in and out, cache reads and sub agents included (no cost). While a turn runs, a light sweeps the context gauge and the token arrows blink. Values are coloured: a % is green, yellow from 70, red from 90. Blank space fills the row before the pet at the far right, which animates (it works with a spinner while a turn runs, sleeps with `z zZ zZz` when idle, is startled at 70% context and out at 90%). When it is too narrow the figures scroll; the pet stays. Behind it helm still tracks drift, the task and skill hints, and sends the retro hint (⚡) as one note per reason.
 - **`/helm:brief`:** turns a rough request into a complete, checkable prompt (goal, grounded context, scope, acceptance checks, stop conditions) and saves it as the current task once approved. The repo's check command (a Makefile `check` or `test` target, `npm test`, `cargo test`, `go test ./...` or `pytest`) is detected and added as a `Check:` line.
 - **Lean mode:** on by default, a short system-prompt section that cuts output tokens. Ask the model to turn it off (it calls `mcp__helm__mode`). Ideas from ponytail and caveman, written natively. The injected sections are kept under a byte budget checked by `hooks/sections.test.tsx`.
 - **Calm mode:** on by default, a short system-prompt section for a reader who loses the thread: the next action first, numbered steps, tangents parked in one line, finished steps named. Ask the model to turn it off.
 - **Testing:** Ask the model to set (`mcp__helm__mode`) how much testing the host writes and runs: `off` (none unless asked), `light` (default, only for risky logic) or `thorough` (test-first, edge cases, a regression test per bug, the full suite). Like lean, it applies from the next session, `/clear` or compaction, and a project can pin it in `.claude/helm/testing`.
-- **Advisor:** helm adds no advisor rules of its own; Claude Code's built-in guidance applies. The bar under the prompt shows the advisor's model (Claude Code's `advisorModel` setting) and warns when it is weaker than the session model.
 - **Dependencies:** mattpocock-skills (workflow skills) installs with helm as a plugin dependency; the deck suggests its skills (diagnose, review, PR body); helm works without it.
 - **Rules:** a three-line system-prompt section: run the task's check before saying done, commit only through `helm:commit`, never push or open a PR. Skills (helm's and mattpocock-skills) route themselves through their descriptions; the deck suggests the next one.
 
 ## 📦 Install
 
 ```
-make setup     # asks: this project or every project, and which pieces (helm, Matt Pocock skills, TokenEconomizer)
+make setup     # asks: this project or every project, install or remove, and which entries of the list (Enter: helm, Matt Pocock skills, TokenEconomizer)
                # if TokenEconomizer is installed, setup turns its micro-skill facts on (microskills=on) for the chosen scope; they call a model every 3 sessions, and te config set microskills=envfacts keeps them free
-make remove    # asks the same, confirms, then uninstalls
+make remove    # lists what is installed there, helm included; pick, confirm, and it uninstalls
 make status    # what is installed, and where
 ```
 
 Then run `/reload-plugins` in Claude Code.
+
+The list is `scripts/catalog.txt`. To offer another plugin, add a line: `name|label|plugin id|marketplace source|description` (source `-` when Claude Code already knows the marketplace). `PIECES="helm mattpocock"` skips the question.
 
 From GitHub, without cloning: `/plugin install helm --marketplace ninjanazal/helm`.
 
@@ -81,16 +82,6 @@ Example: `{action:'query', table:'people', where:{city:'Porto'}}`
 - Each approved `/helm:brief` re-anchors the task and resets drift.
 - Drift = 0.4 × context fill + 0.4 × topic + 0.2 × turns/60. Topic is a cheap-model judge's verdict on whether the work left the task (checked at most once per 3 turns; a verdict counts for 3 turns; prompt text and file names go to a Haiku call on your own account), falling back to words that repeat across recent prompts and are not in the task or the files touched. Drift is not drawn; at 0.70 helm suggests a fresh session, only when the judge says the task changed, the context is 70% full or there were 2+ compactions.
 - Every number comes from the engine or git.
-
-## 🤝 Coordinating sessions
-
-Several sessions in one folder coordinate instead of colliding. Works only inside herdr (`HERDR_ENV=1`); outside it every session is independent. Nothing else to set up: each session registers itself in `<git-common-dir>/helm/live.json` (title, state, files touched, signals).
-
-- **Who waits is inferred:** the session that touched a file first owns it while it is working. If another session tries to Edit/Write that file, the call is denied with "<peer> is editing <path>. Call mcp__helm__sync wait, then retry." Reads, Bash and other files are never blocked.
-- **`mcp__helm__sync`:** `peers` lists live sessions, `signal <name>` says work is ready (e.g. `lib-ready`), and wakes idle sessions that called `wait <name>` by prompting their herdr pane (a signal alone does not wake an idle session), `wait [name]` blocks up to 60 s and returns `go` or `still waiting`. A waiting session is released when the owner goes idle, raises the signal it named, stops refreshing for 60 s (crashed), or after 3 minutes of being blocked. If two sessions wait on each other, the lowest session id goes first.
-- **Deck:** `⇄ <title> working` for each other session, and `⏸ waiting on <title>` while this one waits.
-- **Bash:** helm cannot block a Bash call, but after each one it records the files git shows as newly changed, so other sessions are denied on them from then on.
-- **Limits:** a session counts as working for its whole turn, including while it waits for you, so the 3-minute cap bounds that. Without git, sessions share a file under `/tmp`. Turning helm off turns coordination off.
 
 ## ⌨️ Commands
 
