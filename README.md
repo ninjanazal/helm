@@ -47,6 +47,18 @@ rm -rf .claude/helm/tasks .claude/helm/team.json
 
 An old `i-have-adhd` install (its hook needs `node`): `make remove` still removes it, or run `claude plugin uninstall i-have-adhd@i-have-adhd`.
 
+## 📏 Status line (optional)
+
+`scripts/statusline.sh` draws the old usage band in Claude Code's status line: model and effort, gauges for context, 5h and week limits with time to reset, the tokens in the current context, and the pet at the right edge. Gauges are green, yellow from 70% and red from 90%, and the pet's face follows the context. A figure Claude Code does not send is left out, and a narrow terminal drops cells from the right. While Claude works the pet paces and chatters, a light sweeps the context gauge and the arrows blink; when it goes quiet the pet naps. "Working" is a guess (the transcript was written in the last 20 seconds), so it can doze off during a long step. `refreshInterval` redraws it every second; leave it out for a still line. It needs `jq`.
+
+It is not part of the plugin and `make setup` does not install it. Add this to `~/.claude/settings.json`, with the path of your clone:
+
+```json
+"statusLine": { "type": "command", "command": "sh \"/path/to/helm/scripts/statusline.sh\"", "refreshInterval": 1 }
+```
+
+To remove it, delete that key. Moving or deleting the clone breaks the line.
+
 ## 📁 Where helm keeps files
 
 ```

@@ -241,5 +241,25 @@ mk doctor
 has "$T/err" '→ now: make status' && has "$T/out" 'helm status' && ok 'make doctor: runs status, hints' || bad 'make doctor: runs status, hints'
 mk remove
 ! has "$T/calls" uninstall && ok 'make remove without tty: nothing removed' || bad 'make remove without tty: nothing removed'
+# statusline.sh: session JSON in, one line out. Needs the real jq.
+if command -v jq >/dev/null 2>&1; then
+  esc=$(printf '\033'); at=$(($(date +%s) + 7830))
+  # sl <json> [columns] [frame]: the line in $T/out, and without its colors in $T/plain.
+  sl() { reset; printf '%s' "$1" | COLUMNS=$2 HELM_FRAME=${3:-0} sh scripts/statusline.sh > "$T/out" 2>&1; e=$?; sed "s/$esc\[[0-9;]*m//g" "$T/out" > "$T/plain"; [ $e -eq 0 ] && [ "$(wc -l < "$T/out")" -eq 1 ]; }
+  plain() { [ "$(cat "$T/plain")" = "$1" ]; }
+  ctx() { printf '{"model":{"display_name":"Opus"},"context_window":{"context_window_size":200000,"used_percentage":%s,"total_input_tokens":84000,"total_output_tokens":2000}}' "$1"; }
+  full=$(ctx 42 | sed "s/}\$/,\"effort\":{\"level\":\"high\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":31,\"resets_at\":$at},\"seven_day\":{\"used_percentage\":12,\"resets_at\":$((at + 172800))}}}/")
+  sl "$full" && grep -Eq '^✦ Opus · high     ctx ▰▰▰▱▱▱▱▱ 84k/200k 42%  5h ▰▰▱▱▱ 31% ↻2h (9|10)m  wk ▰▱▱▱▱ 12% ↻2d 2h     ↓ 84k in  ↑ 2k out     ʕ-ᴥ-ʔz  $' "$T/plain"; check 'statusline: full input shows every cell'
+  sl "$(ctx 42)" && plain '✦ Opus     ctx ▰▰▰▱▱▱▱▱ 84k/200k 42%     ↓ 84k in  ↑ 2k out     ʕ-ᴥ-ʔz  '; check 'statusline: no limits or effort leaves no gap'
+  sl "$(ctx null)" && plain '✦ Opus     ↓ 84k in  ↑ 2k out     ʕ-ᴥ-ʔz  '; check 'statusline: null context % is left out'
+  sl "$(ctx 69)" && has "$T/out" "$esc\[32m69%" && sl "$(ctx 70)" && has "$T/out" "$esc\[33;1m70%" && has "$T/plain" 'ʕ°ᴥ°ʔ' && sl "$(ctx 89)" && has "$T/out" "$esc\[33;1m89%" \
+    && sl "$(ctx 90)" && has "$T/out" "$esc\[31;1m90%" && has "$T/plain" 'ʕ×ᴥ×ʔ'; check 'statusline: yellow from 70, red from 90, and the pet follows'
+  width() { jq -Rr length "$T/plain"; }
+  sl "$full" 160 && [ "$(width)" = 156 ] && sl "$full" 80 && [ "$(width)" = 76 ] && has "$T/plain" '5h ' && ! has "$T/plain" 'wk ' && has "$T/plain" 'ʔz  $'; check 'statusline: the pet sits at the right edge, and a narrow terminal drops cells from the right'
+  : > "$T/live"; busy=$(ctx 42 | sed "s|^{|{\"transcript_path\":\"$T/live\",|")
+  sl "$busy" 120 0 && has "$T/plain" 'on it! ʕ•ᴥ•ʔ' && cp "$T/out" "$T/f0" && sl "$busy" 120 1 && ! cmp -s "$T/out" "$T/f0" && [ "$(width)" = 116 ]; check 'statusline: a fresh transcript wakes the pet, and frames differ'
+  touch -t 202001010000 "$T/live"; sl "$busy" 120 && has "$T/plain" 'ʕ-ᴥ-ʔz'; check 'statusline: a quiet transcript lets it sleep'
+  sl 'not json' && plain 'status line: no data' && sl '' && plain 'status line: no data'; check 'statusline: invalid or empty input still prints a line'
+fi
 printf '\n%d/%d passed\n' $((n-fails)) "$n"
 [ $fails -eq 0 ]
