@@ -1,9 +1,3 @@
-- deck: hooks/deck-core.ts, hooks/deck.tsx, hooks/deck.test.tsx — Deck pane: pure render in deck-core, engine glue in deck.tsx
-- knowledge: hooks/knowledge.ts, hooks/knowledge/specs.ts — Knowledge index store, stats and specs; written through the knowledge tool
-- tables: hooks/tables.ts, hooks/tables.test.tsx — Read-only CSV tables: parser, session section, mcp__helm__table
-- modes: hooks/lean.ts, hooks/calm.ts, hooks/testing.ts — Lean/calm/testing levels as system-prompt sections; set via the mode tool
-- wiring: hooks/register.tsx, hooks/tools.ts, hooks/pipeline.ts — Plugin entry: section injection, tool registry/dispatch, pipeline routing
-- skills: skills/brief/SKILL.md, skills/commit/SKILL.md, skills/retro/SKILL.md — Slash skills left: /helm:brief, commit, retro; each calls one helm tool
+- skills: skills/ — The four skills that are the whole plugin; plain files, no hooks or tools
 - setup: scripts/helm.sh, Makefile, scripts/helm.test.sh — Install/remove/check script behind make targets
-- types: types/index.d.ts — EngineInterface typings for the plugin runtime
-- herdr: hooks/herdr.ts, hooks/live.ts — herdr detection; session coordination (sync tool) works only inside herdr
+- catalog: scripts/catalog.txt — Plugins setup/remove offer, one line each; helm.sh reads it

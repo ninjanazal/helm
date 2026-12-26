@@ -9,8 +9,6 @@ argument-hint: "<rough request>"
 The person prefers a complete input and a better result over a terse one. Your job here is to write the
 prompt, not to do the work. Every step below runs, every time, however clear the request looks.
 
-## 0. Re-anchor the deck
-Call `mcp__helm__deck` with `{ "action": "task", "text": "<the request, one line, at most 80 characters>", "title": "<short outcome title, at most 5 words, not the first words of the request>" }`. Do not show its reply.
 If `$ARGUMENTS` is empty, ask in one line what the task is, then continue.
 
 ## 1. Ground it (cheap, before asking anything)
@@ -60,10 +58,9 @@ If the person pasted long material (about 20k tokens or more), put it in its own
 <assumptions>Defaults you picked without asking, each one line, so the person can veto them.</assumptions>
 ```
 
-## 3b. Match the acceptance to the testing level
-Read the testing level: the file `.claude/helm/testing` at the project root if it exists, else call `mcp__helm__mode` with
-`{ "mode": "testing", "action": "status" }`. `off`: acceptance lists only the existing checks the change could break, no new tests.
-`light`: add checks for risky logic only. `thorough`: also add edge-case and regression checks, and the full suite.
+## 3b. Keep the acceptance lean
+List the existing checks the change could break, and new tests only for risky logic (validation, parsing, state, security,
+money, a fixed bug). Go further only when the person asks for it.
 
 ## 4. Check the prompt before showing it
 Fix it, don't just flag it, if any of these is true:
@@ -76,15 +73,14 @@ Fix it, don't just flag it, if any of these is true:
 - It uses all-caps emphasis (IMPORTANT, MUST), a bare "never" with no reason, or a review filter like "be
   conservative". Rewrite plainly, give the reason, and name what to report. A rule with no exceptions is a hook, not louder text.
 
-## 4c. Ask the advisor about the draft
-If you have the built-in `advisor` tool, call it once on the draft before showing it, and fold its answer into the prompt.
-
 ## 5. Get it approved
 Show the prompt in one fenced block, then one line: "Approve it, edit it, or change the scope?"
 - If they edit: apply the edits, re-check step 4, and show it again.
 - Do not start the work in this step, even if they say "run it": approval comes first, then step 6.
 
 ## 6. Save it and stop
-On approval call `mcp__helm__set_task` with `{ "prompt": "<the approved prompt, whole>", "goal": "<the goal in one line>", "title": "<short outcome title, at most 5 words>" }`.
+On approval write `.claude/helm/task.md` at the git top level (outside git, the current directory), replacing any earlier task:
+`# <the goal in one line>`, a blank line, then the approved prompt, whole. If the prompt does not name the repo's check command
+(a Makefile `check` or `test` target, `npm test`, `cargo test`, `go test ./...`, `pytest`), end with a `Check: <command>` line.
 Then stop and say, in one line, that it is saved and that "go" starts it here, straight from the prompt as the contract,
 finishing with the `<output>` report checked against `<acceptance>`.

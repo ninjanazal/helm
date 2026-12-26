@@ -6,13 +6,21 @@ mkdir -p "$T/bin"
 for c in claude git; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1 $2" = "plugin list" ] && cat "%s/list$([ "$3" = --json ] && echo .json)" 2>/dev/null\n[ "%s $1" = "claude --version" ] && echo "${STUB_VERSION-2.1.310} (Claude Code)"\n[ "$1 $2 $3" = "plugin marketplace list" ] && cat "%s/mlist" 2>/dev/null\n[ "%s $1" = "git clone" ] && ! case "%s $*" in $STUB_FAIL) true;; *) false;; esac && mkdir -p "$3/.git"\ncase "%s $*" in $STUB_FAIL) exit 1;; esac\nexit 0\n' "$c" "$T" "$T" "$c" "$T" "$c" "$c" "$c" "$c" > "$T/bin/$c"; chmod +x "$T/bin/$c"
 done
-export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_IN_TEST=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
-unset SCOPE FROM PIECES HELM_YES STUB_FAIL STUB_VERSION
+export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
+unset SCOPE FROM PIECES HELM_CATALOG HELM_YES STUB_FAIL STUB_VERSION
 fails=0; n=0
 ok()   { n=$((n+1)); printf 'ok   %s\n' "$1"; }
 bad()  { n=$((n+1)); fails=$((fails+1)); printf 'FAIL %s\n' "$1"; [ -f "$T/out" ] && sed 's/^/     | /' "$T/out"; }
 has()  { grep -q -- "$2" "$1"; }
 reset() { : > "$T/calls"; : > "$T/out"; rm -rf "$T/tedir" "$T/tehome"; }
+# listed <scope> <id…>: what the stub claude reports as installed for this directory.
+listed() {
+  s=$1 sep=; shift
+  { printf '['; for i in "$@"; do printf '%s{"id":"%s","scope":"%s","projectPath":"%s"}' "$sep" "$i" "$s" "$(pwd)"; sep=,; done; printf ']\n'; } > "$T/list.json"
+  for i in "$@"; do printf '%s\n  Scope: %s\n\n\n\n' "$i" "$s"; done > "$T/list"
+}
+unlisted() { rm -f "$T/list" "$T/list.json"; }
+MP_ID=mattpocock-skills@claude-plugins-official
 run()  { reset; HELM_INTERACTIVE=1 sh scripts/helm.sh "$@" > "$T/out" 2>&1; }
 
 printf '1\n\n' | run setup
@@ -26,20 +34,26 @@ printf '2\n\n' | run setup
   && has "$T/calls" 'install helm --marketplace .* --scope user' \
   && ok 'setup: every project installs everything there' || bad 'setup: every project installs everything there'
 
-printf '1\n\n2\ny\n' | run setup
-has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'marketplace remove i-have-adhd' && has "$T/calls" 'marketplace remove helm' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
+listed local helm@helm $MP_ID i-have-adhd@i-have-adhd
+printf '1\n\n2\n\ny\n' | run setup
+unlisted
+has "$T/calls" 'plugin uninstall helm@helm --scope local' && has "$T/calls" 'uninstall i-have-adhd' && has "$T/calls" 'uninstall mattpocock-skills' && ! has "$T/calls" 'plugin install' \
   && ok 'setup: remove choice removes after confirm' || bad 'setup: remove choice removes after confirm'
 
 printf '[{"id":"i-have-adhd@i-have-adhd","scope":"user"}]\n' > "$T/list.json"
-printf '1\n\n2\ny\n' | run setup
-! has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove keeps the marketplace while installed elsewhere' || bad 'setup: remove keeps the marketplace while installed elsewhere'
+printf '1\n\n2\ny\n' | PIECES=adhd run setup
+has "$T/calls" 'uninstall i-have-adhd' && ! has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove keeps the marketplace while installed elsewhere' || bad 'setup: remove keeps the marketplace while installed elsewhere'
 rm -f "$T/list.json"
-export STUB_FAIL='claude plugin list*'; printf '1\n\n2\ny\n' | run setup; unset STUB_FAIL; ! has "$T/calls" 'marketplace remove' && ok 'setup: remove keeps the marketplace when listing fails' || bad 'setup: remove keeps the marketplace when listing fails'
+printf '1\n\n2\ny\n' | PIECES=adhd run setup
+has "$T/calls" 'marketplace remove i-have-adhd' && ok 'setup: remove drops the marketplace once installed nowhere' || bad 'setup: remove drops the marketplace once installed nowhere'
+export STUB_FAIL='claude plugin list*'; printf '1\n\n2\ny\n' | PIECES=adhd run setup; unset STUB_FAIL; has "$T/calls" 'uninstall i-have-adhd' && ! has "$T/calls" 'marketplace remove' && ok 'setup: remove keeps the marketplace when listing fails' || bad 'setup: remove keeps the marketplace when listing fails'
 
 reset; PIECES=adhd sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -ne 0 ] && ! has "$T/calls" 'i-have-adhd' && has "$T/out" 'unknown piece: adhd' && ok 'setup: PIECES=adhd is rejected' || bad 'setup: PIECES=adhd is rejected'
 
-printf '1\n\n2\nn\n' | run setup
+listed local helm@helm
+printf '1\n\n2\n\nn\n' | run setup
+unlisted
 ! has "$T/calls" uninstall && ok 'setup: remove declined removes nothing' || bad 'setup: remove declined removes nothing'
 
 mkdir -p "$T/proj"
@@ -57,11 +71,59 @@ has "$T/out" 'not a choice' && has "$T/calls" 'install helm' \
 reset; sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -eq 1 ] && has "$T/out" 'make remove' && ! has "$T/calls" uninstall && ok 'remove: no tty refuses' || bad 'remove: no tty refuses'
 
-printf '1\n\ny\n' | run remove
+listed local helm@helm
+printf '1\n\n\ny\n' | run remove
 has "$T/calls" 'plugin uninstall helm@helm --scope local' && ok 'remove: confirmed removes' || bad 'remove: confirmed removes'
 
-printf '1\n\nn\n' | run remove
-! has "$T/calls" uninstall && ok 'remove: declined removes nothing' || bad 'remove: declined removes nothing'
+printf '1\n\n\nn\n' | run remove
+unlisted
+has "$T/out" 'Nothing removed' && ! has "$T/calls" uninstall && ok 'remove: declined removes nothing' || bad 'remove: declined removes nothing'
+
+# picking from the catalog
+check() { if [ $? -eq 0 ]; then ok "$1"; else bad "$1"; fi; }
+installs() { grep -c 'plugin install' "$T/calls"; }
+printf '1\n\n1\n2\n' | run setup
+[ "$(installs)" = 1 ] && has "$T/calls" "plugin install $MP_ID --scope local" && has "$T/out" 'not installed'; check 'setup: picking one installs only that one (local)'
+printf '2\n1\n2 1 2\n' | run setup
+[ "$(installs)" = 2 ] && has "$T/calls" "plugin install $MP_ID --scope user" && has "$T/calls" 'install helm --marketplace .* --scope user'; check 'setup: picks work for every project, a repeat counts once'
+printf '1\n\n1\n\n' | run setup
+[ "$(installs)" = 3 ]; check 'setup: Enter installs all three'
+printf '1\n\n1\n1 9\n*\n0\n2\n' | run setup
+[ "$(grep -c 'not a choice' "$T/out")" = 3 ] && [ "$(installs)" = 1 ] && has "$T/calls" "plugin install $MP_ID"; check 'setup: an unknown number is re-asked and installs nothing'
+for sc in local user; do
+  listed $sc helm@helm $MP_ID
+  if [ $sc = local ]; then printf '1\n\n1\ny\n'; else printf '2\n1\ny\n'; fi | run remove
+  has "$T/calls" "plugin uninstall helm@helm --scope $sc" && [ "$(grep -c 'plugin uninstall' "$T/calls")" = 1 ] && ! has "$T/out" TokenEconomizer; check "remove: helm alone leaves the others, and lists only what is installed ($sc)"
+done
+unlisted
+printf '1\n\n' | run remove
+has "$T/out" 'Nothing to remove' && ! has "$T/calls" uninstall; check 'remove: nothing installed at the scope says so'
+printf '1\n\n' | STUB_FAIL='claude plugin list*' run remove; e=$?
+[ $e -ne 0 ] && has "$T/out" 'plugin list failed' && ! has "$T/calls" uninstall; check 'remove: a failed listing stops instead of claiming nothing is installed'
+if command -v jq >/dev/null 2>&1; then
+  mkdir -p "$T/a b" "$T/c"
+  printf '[{"id":"helm@helm","scope":"local","projectPath":"%s"},{"id":"helm@helm","scope":"local","projectPath":"%s"},{"id":"helm@helm","scope":"local","projectPath":"/gone/x"},{"id":"helm@helm","scope":"project","projectPath":"/shared/y"}]\n' "$T/a b" "$T/c" > "$T/list.json"
+  printf '2\n1\ny\n' | run remove
+  [ "$(grep -c 'plugin uninstall helm@helm --scope local' "$T/calls")" = 2 ] && has "$T/out" "also installed in $T/a b" && has "$T/out" '/gone/x: directory is gone' && has "$T/out" 'shared settings of /shared/y'; check 'remove: every project covers installs made inside single projects'
+  printf '2\n1\nn\n' | run remove
+  ! has "$T/calls" uninstall; check 'remove: every project declined removes nothing'
+  printf '1\n%s\n1\ny\n' "$T/c" | run remove
+  [ "$(grep -c 'plugin uninstall' "$T/calls")" = 1 ]; check 'remove: one project leaves the others alone'
+fi
+listed local helm@helm
+printf '1\n\n1\ny\n' | STUB_FAIL='claude plugin uninstall*' run remove
+has "$T/out" 'helm not removed (local)' && ! has "$T/out" 'helm not installed'; check 'remove: a failed uninstall is reported as a failure'
+unlisted
+{ cat scripts/catalog.txt; printf 'demo|Demo tools|demo-tools@demo-market|acme/demo|a plain plugin'; } > "$T/catalog"
+export HELM_CATALOG="$T/catalog"
+printf '1\n\n1\n4\n' | run setup
+[ "$(installs)" = 1 ] && has "$T/calls" 'marketplace add acme/demo' && has "$T/calls" 'plugin install demo-tools@demo-market --scope local'; check 'catalog: a new line installs, marketplace first'
+printf '1\n\n1\n\n' | run setup
+[ "$(installs)" = 3 ] && ! has "$T/calls" demo-tools; check 'catalog: a new line is not part of the Enter default'
+listed local demo-tools@demo-market
+printf '1\n\n1\ny\n' | run remove
+has "$T/calls" 'plugin uninstall demo-tools@demo-market --scope local' && ! has "$T/calls" 'marketplace remove'; check 'catalog: a new line removes'
+unlisted; unset HELM_CATALOG
 
 reset; PATH=/usr/bin:/bin sh scripts/helm.sh status > "$T/out" 2>&1; e=$?
 [ $e -eq 0 ] && [ "$(grep -c '○' "$T/out")" -ge 3 ] && ok 'status: works without claude' || bad 'status: works without claude'
@@ -75,8 +137,6 @@ reset; sh scripts/helm.sh help > "$T/out" 2>&1
 # review fixes
 reset; STUB_FAIL='claude plugin install helm*' PIECES=helm sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1; e=$?
 [ $e -ne 0 ] && ! has "$T/out" 'Done' && has "$T/out" 'failed' && ok 'setup: a failed install is reported and exits non-zero' || bad 'setup: a failed install is reported and exits non-zero'
-reset; STUB_FAIL='claude plugin test*' sh scripts/helm.sh test > "$T/out" 2>&1; e=$?
-[ $e -ne 0 ] && ok 'test: failing plugin tests fail the run' || bad 'test: failing plugin tests fail the run'
 printf 'helm@helm\n  Scope: local\n' > "$T/list"
 printf '[{"id":"helm@helm","scope":"local","projectPath":"%s"}]\n' "$(pwd)" > "$T/list.json"
 reset; SCOPE=local sh scripts/helm.sh install helm < /dev/null > "$T/out" 2>&1
@@ -181,5 +241,36 @@ mk doctor
 has "$T/err" '→ now: make status' && has "$T/out" 'helm status' && ok 'make doctor: runs status, hints' || bad 'make doctor: runs status, hints'
 mk remove
 ! has "$T/calls" uninstall && ok 'make remove without tty: nothing removed' || bad 'make remove without tty: nothing removed'
+# statusline.sh: session JSON in, one line out. Needs the real jq.
+if command -v jq >/dev/null 2>&1; then
+  esc=$(printf '\033'); at=$(($(date +%s) + 7830))
+  # sl <json> [columns] [frame]: the line in $T/out, and without its colors in $T/plain.
+  sl() { reset; printf '%s' "$1" | COLUMNS=$2 HELM_FRAME=${3:-0} sh scripts/statusline.sh > "$T/out" 2>&1; e=$?; sed "s/$esc\[[0-9;]*m//g" "$T/out" > "$T/plain"; [ $e -eq 0 ] && [ "$(wc -l < "$T/out")" -eq 1 ]; }
+  plain() { [ "$(cat "$T/plain")" = "$1" ]; }
+  ctx() { printf '{"model":{"display_name":"Opus"},"context_window":{"context_window_size":200000,"used_percentage":%s,"total_input_tokens":%s,"total_output_tokens":2000}}' "$1" "$(case $1 in null) echo 84000;; *) echo $(($1 * 2000));; esac)"; }
+  full=$(ctx 42 | sed "s/}\$/,\"effort\":{\"level\":\"high\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":31,\"resets_at\":$at},\"seven_day\":{\"used_percentage\":12,\"resets_at\":$((at + 172800))}}}/")
+  sl "$full" && grep -Eq '^✦ Opus · high  agents on     ctx ▰▰▰▱▱▱▱▱ 84k/200k 42%  5h ▰▰▱▱▱ 31% ↻2h (9|10)m  wk ▰▱▱▱▱ 12% ↻2d 2h     ↓ 84k in  ↑ 2k out     ʕ-ᴥ-ʔz  $' "$T/plain"; check 'statusline: full input shows every cell'
+  sl "$(ctx 42)" && plain '✦ Opus  agents on     ctx ▰▰▰▱▱▱▱▱ 84k/200k 42%     ↓ 84k in  ↑ 2k out     ʕ-ᴥ-ʔz  '; check 'statusline: no limits or effort leaves no gap'
+  sl "$(ctx null)" && plain '✦ Opus  agents on     ↓ 84k in  ↑ 2k out     ʕ-ᴥ-ʔz  '; check 'statusline: null context % is left out'
+  sl "$(ctx 69)" && has "$T/out" "$esc\[32m69%" && sl "$(ctx 70)" && has "$T/out" "$esc\[33;1m70%" && has "$T/plain" 'ʕ°ᴥ°ʔ' && sl "$(ctx 89)" && has "$T/out" "$esc\[33;1m89%" \
+    && sl "$(ctx 90)" && has "$T/out" "$esc\[31;1m90%" && has "$T/plain" 'ʕ×ᴥ×ʔ'; check 'statusline: yellow from 70, red from 90, and the pet follows'
+  width() { jq -Rr length "$T/plain"; }
+  sl "$full" 160 && [ "$(width)" = 156 ] && sl "$full" 80 && [ "$(width)" = 76 ] && has "$T/plain" '5h ' && ! has "$T/plain" 'wk ' && has "$T/plain" 'ʔz  $'; check 'statusline: the pet sits at the right edge, and a narrow terminal drops cells from the right'
+  : > "$T/live"; busy=$(ctx 42 | sed "s|^{|{\"transcript_path\":\"$T/live\",|")
+  sl "$busy" 120 0 && has "$T/plain" 'on it! ʕ•ᴥ•ʔ' && cp "$T/out" "$T/f0" && sl "$busy" 120 1 && ! cmp -s "$T/out" "$T/f0" && [ "$(width)" = 116 ]; check 'statusline: a fresh transcript wakes the pet, and frames differ'
+  touch -t 202001010000 "$T/live"; sl "$busy" 120 && has "$T/plain" 'ʕ-ᴥ-ʔz'; check 'statusline: a quiet transcript lets it sleep'
+  sl '{"context_window":{"context_window_size":1000000,"used_percentage":72,"total_input_tokens":289000}}' && has "$T/plain" 'ctx ▰▰▱▱▱▱▱▱ 289k/1M 29%' && has "$T/out" "$esc\[33;1m29%" && has "$T/plain" 'ʕ°ᴥ°ʔ'; check 'statusline: the % matches the figure beside it, and the color follows auto-compact'
+  # the project's switches, read from the git top level above the session's directory
+  P=$T/proj; mkdir -p "$P/.git" "$P/sub/deep" "$P/.claude/helm"
+  sw() { printf '%s\n' "$1" > "$P/.claude/helm/auto"; printf '%s\n' "$2" > "$P/.claude/helm/subagents"; }
+  inp() { ctx 42 | sed "s|^{|{\"workspace\":{\"current_dir\":\"$P/sub/deep\"},|"; }
+  sl "$(inp)" && has "$T/plain" 'agents on ' && ! has "$T/plain" '⟳' && sw banana banana && sl "$(inp)" && has "$T/plain" 'agents on ' && ! has "$T/plain" '⟳' \
+    && sw off on && sl "$(inp)" && has "$T/plain" 'agents on ' && ! has "$T/plain" '⟳'; check 'statusline: unset, off or garbage shows no target, and agents on'
+  sw 150000 off; sl "$(inp)" && has "$T/plain" '42% ⟳150k ' && has "$T/out" "$esc\[2m ⟳150k" && has "$T/out" "$esc\[33magents off"; check 'statusline: a target and agents off are shown'
+  sw 105001 on; sl "$(inp)" && has "$T/out" "$esc\[2m ⟳" && sw 105000 on && sl "$(inp)" && has "$T/out" "$esc\[33m ⟳" && sw 84001 on && sl "$(inp)" && has "$T/out" "$esc\[33m ⟳" \
+    && sw 84k on && sl "$(inp)" && has "$T/out" "$esc\[31;1m ⟳84k"; check 'statusline: the target is yellow from 80% and red once reached'
+  sl "$(inp)" 60 && has "$T/plain" 'ctx ' && ! has "$T/plain" 'agents'; check 'statusline: a narrow terminal drops the agents cell before the context'
+  sl 'not json' && plain 'status line: no data' && sl '' && plain 'status line: no data'; check 'statusline: invalid or empty input still prints a line'
+fi
 printf '\n%d/%d passed\n' $((n-fails)) "$n"
 [ $fails -eq 0 ]
