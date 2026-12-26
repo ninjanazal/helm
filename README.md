@@ -2,7 +2,7 @@
 
 > Start every task from a complete prompt, and hand work over cleanly.
 
-helm is a Claude Code plugin of four skills. It has no hooks, tools or background work: a skill does something only when it is used.
+helm is a Claude Code plugin of four skills and two per-project switches. A skill does something only when it is used. The switches are one small hooks module (`hooks/auto.ts`); until you set one it submits nothing and adds nothing to Claude's context.
 
 | Command | What it does |
 | --- | --- |
@@ -10,6 +10,22 @@ helm is a Claude Code plugin of four skills. It has no hooks, tools or backgroun
 | `/helm:fresh-start [focus]` | Write a handoff file for a new session and print the one line to type there |
 | `/helm:commit [--dry]` | Commit the staged changes: Conventional Commits subject, bulleted body, no attribution lines |
 | `/helm:mr [base]` | Print the merge request for this branch as markdown: a title, then Summary, Added, Changed and Removed; it never pushes or opens it |
+| `/helm-auto [150k\|off]` | Hand off and start fresh when the context reaches this size; no argument shows the target |
+| `/helm-subagents [on\|off]` | Allow or block sub agents; no argument shows the setting |
+
+The last two have a dash, not a colon: Claude Code does not allow `:` in a command a hooks module adds.
+
+## 🔁 Automatic handoff (optional)
+
+`/helm-auto 150k` sets a target for the project. When a turn ends with the context at or over it, helm has Claude write the `/helm:fresh-start` handoff, clears the session, and has the new one read the file. The new session goes on if there is unfinished work that isn't waiting on you; otherwise it says where things stand and waits. The old session stays available through `/resume`.
+
+- The check runs when a turn ends, so one long turn can pass the target, and writing the handoff takes one more turn at full context. Claude Code's own auto-compact may come first if the target is close to it.
+- It waits while the prompt box holds a draft or a sub agent is running, and it does not clear if the handoff file is missing or empty.
+- A session that starts over the target is left alone with a notice, since a fresh one would only hand off again. Set the target well above what a new session starts with (often 20k to 40k).
+- helm lets Claude write and read that one handoff file without a permission prompt. Deny rules and plan mode still apply.
+- It works in interactive terminal sessions only.
+
+`/helm-subagents off` makes helm refuse every call to the Agent tool in the project, including the agent Claude uses to fetch web pages, and tells Claude to do the work itself. It applies from the next call.
 
 ## 📦 Install
 
@@ -49,7 +65,7 @@ An old `i-have-adhd` install (its hook needs `node`): `make remove` still remove
 
 ## 📏 Status line (optional)
 
-`scripts/statusline.sh` draws the old usage band in Claude Code's status line: model and effort, gauges for context, 5h and week limits with time to reset, the tokens in the current context, and the pet at the right edge. Gauges are green, yellow from 70% and red from 90%, and the pet's face follows the context. A figure Claude Code does not send is left out, and a narrow terminal drops cells from the right. While Claude works the pet paces and chatters, a light sweeps the context gauge and the arrows blink; when it goes quiet the pet naps. "Working" is a guess (the transcript was written in the last 20 seconds), so it can doze off during a long step. `refreshInterval` redraws it every second; leave it out for a still line. It needs `jq`.
+`scripts/statusline.sh` draws the old usage band in Claude Code's status line: model and effort, gauges for context, 5h and week limits with time to reset, the tokens in the current context, and the pet at the right edge. After the model it shows `agents on` or `agents off`, and with a handoff target the context gauge ends in `⟳150k`: dim, yellow from 80% of the target, red at or over it. Gauges are green, yellow from 70% and red from 90%, and the pet's face follows the context. The context figure and % are the share of the model's window; its color and the pet follow how close auto-compact is, which can come much earlier (near 400k on a 1M model). A figure Claude Code does not send is left out, and a narrow terminal drops cells from the right. While Claude works the pet paces and chatters, a light sweeps the context gauge and the arrows blink; when it goes quiet the pet naps. "Working" is a guess (the transcript was written in the last 20 seconds), so it can doze off during a long step. `refreshInterval` redraws it every second; leave it out for a still line. It needs `jq`.
 
 It is not part of the plugin and `make setup` does not install it. Add this to `~/.claude/settings.json`, with the path of your clone:
 
@@ -64,9 +80,12 @@ To remove it, delete that key. Moving or deleting the clone breaks the line.
 ```
 .claude/helm/
   task.md           current task, written by /helm:brief
+  auto              handoff target in tokens, or off; written by /helm-auto
+  subagents         on or off; written by /helm-subagents
+  handoff.md        the last automatic handoff, replaced each time; in the folder the session started in
 ```
 
-It is plain Markdown at the git top level. Nothing loads it into a session on its own. To keep it out of git, add `.claude/helm/` to your root `.gitignore`.
+They are plain text at the git top level. Nothing loads them into a session on its own. To keep it out of git, add `.claude/helm/` to your root `.gitignore`.
 
 ## 📊 Bench
 

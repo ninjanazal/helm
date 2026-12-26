@@ -1,7 +1,7 @@
 {
   "name": "helm",
   "version": "0.2.0",
-  "description": "Four skills for Claude Code sessions: brief, fresh-start, commit and mr.",
+  "description": "Four skills for Claude Code sessions (brief, fresh-start, commit, mr), plus an optional automatic handoff and a sub agent switch per project.",
   "license": "MIT",
   "author": {
     "name": "Eurico Martins"

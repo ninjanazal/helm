@@ -361,7 +361,11 @@ tailed() {
   [ $rc -eq 0 ] && printf '%s\n' "$out" | tail -"$n" || printf '%s\n' "$out"
   return $rc
 }
-cmd_test() { tailed 1 sh "$ROOT/scripts/helm.test.sh"; }
+cmd_test() {
+  tailed 1 sh "$ROOT/scripts/helm.test.sh" || return 1
+  # helm.test.sh runs `make` targets against a fake claude; the module tests need the real one
+  need_claude; tailed 3 claude plugin test "$ROOT"
+}
 cmd_check() { cmd_validate && cmd_test; }
 # bench: A/B helm vs baseline on the fixture tasks. TASKS= RUNS= MODEL= EFFORT= DRY=1 REPORT=1 (report only).
 cmd_bench() {
