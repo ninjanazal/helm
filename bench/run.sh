@@ -7,7 +7,7 @@
 # Isolation: both arms use the same flags and a fresh copy of bench/fixture in a temp dir. The only difference is
 # --plugin-dir <repo> in the helm arm. The large-* tasks run on bench/fixture-large (named in the task's `fixture` file).
 # ARMS="helm baseline" by default.
-# Both arms enable mattpocock-skills via the same --settings enabledPlugins, so the delta is helm alone.
+# No other plugin is enabled in either arm, so the delta is helm alone.
 # --setting-sources project + --strict-mcp-config keep user settings, plugins
 # and MCP servers out of both arms; --no-session-persistence keeps your ~/.claude free of bench sessions.
 
@@ -56,7 +56,6 @@ one() { # one <task> <arm> <run>
   (cd "$P/work" && ${BENCH_TIMEOUT:+timeout $BENCH_TIMEOUT} "$CLAUDE" -p "$(cat "$B/tasks/$task/prompt.md")" --output-format json \
     --model "$MODEL" --effort "$EFFORT" --max-budget-usd "$BUDGET" \
     --setting-sources project --strict-mcp-config --no-session-persistence \
-    --settings '{"enabledPlugins":{"mattpocock-skills@claude-plugins-official":true}}' \
     --permission-mode acceptEdits --allowedTools "$tools" \
     ${plugin:+--plugin-dir "$plugin"} < /dev/null > "$P/out.json" 2> "$P/err.txt")
   rc=$?

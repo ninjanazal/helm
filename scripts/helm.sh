@@ -3,6 +3,7 @@
 #   sh scripts/helm.sh help|setup|remove|status|check|bench
 #   non-interactive (used by the old make names): install|uninstall <piece>, update, enable, disable, test, validate
 # Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm mattpocock tokeneconomizer"  HELM_YES=1
+# On a terminal setup opens the screen in scripts/tui.py, which calls back here for each change; HELM_PLAIN=1 asks in plain text instead.
 # What setup and remove offer is in scripts/catalog.txt (HELM_CATALOG=<file> for another list).
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,7 +16,8 @@ TE_HOME=${TOKENECONOMIZER_HOME:-$HOME/.tokeneconomizer}
 TE_CC_MIN=300 TE_CC_MAX=329 TE_PY_MIN=10 # supported Claude Code 2.1.<min..max>, Python 3.<min>+
 HELM_PYTHON=${HELM_PYTHON:-python3}
 CATALOG=${HELM_CATALOG:-$ROOT/scripts/catalog.txt}
-DEFAULT="helm mattpocock tokeneconomizer" # what Enter, or nobody to ask, installs
+DEFAULT=helm # ticked at the start of setup, and what a run with nobody to ask installs
+REMOVE="helm mattpocock tokeneconomizer" # what HELM_YES=1 remove takes when PIECES is empty
 LEGACY=adhd # installed by older helm; remove still cleans it up
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
@@ -78,10 +80,10 @@ piece_state() {
     *) at_scope "$(piece_id "$1")" && say "installed ($SCOPE)" || say 'not installed' ;;
   esac
 }
-# entry <piece>: its catalog line, in c_label c_id c_src c_desc; 1 when there is none.
+# entry <piece>: its catalog line, in c_label c_id c_src c_desc; 1 when there is none. (c_more: link, cost and group, for the screen)
 entry() {
   [ "$1" = adhd ] && { c_label=i-have-adhd c_id=$AD c_src=$AD_MKT c_desc='installed by older helm'; return 0; }
-  while IFS='|' read -r c_name c_label c_id c_src c_desc || [ -n "$c_name" ]; do
+  while IFS='|' read -r c_name c_label c_id c_src c_desc c_more || [ -n "$c_name" ]; do
     [ "$c_name" = "$1" ] && return 0
   done < "$CATALOG"
   return 1
@@ -93,9 +95,81 @@ piece_label() { entry "$1" && say "$c_label"; }
 # check_pieces <allowed…>: stop on a name in PIECES that is not one of them.
 check_pieces() { for p in $PIECES; do case " $* " in *" $p "*) ;; *) die "usage: make help  (unknown piece: $p)";; esac; done; }
 
-# ask_pieces <default> <piece…>: a numbered list to pick from; sets PIECES. Empty takes the default.
+# can_tick <n>: a real terminal, with room for a checkbox list of n pieces (0 rows: size unknown).
+can_tick() {
+  [ -t 0 ] && [ -t 1 ] && command -v stty >/dev/null 2>&1 || return 1
+  case $TERM in ''|dumb) return 1;; esac
+  size=$(stty size 2>/dev/null); size=${size%% *}
+  [ "${size:-0}" -eq 0 ] || [ "$size" -gt $(($1 * 2 + 4)) ]
+}
+# tick_end: give the terminal back as it was: line input, cursor, line wrap.
+tick_end() { stty "$tty_was" 2>/dev/null; printf '\033[?25h\033[?7h'; trap - INT TERM HUP; }
+tick_stop() { tick_end; say ''; say 'Cancelled. Nothing changed.'; exit "$1"; }
+# tick_draw <piece…>: the rows; long lines are clipped (wrap is off), so the height stays fixed.
+tick_draw() {
+  i=0
+  for p in "$@"; do
+    i=$((i+1)); at=' ' box='[ ]'
+    [ $i -eq $cur ] && at="${C}›${R}"
+    case " $PIECES " in *" $p "*) box="${G}[x]${R}";; esac
+    eval "row=\$row_$i desc=\$desc_$i"
+    printf '\r\033[K%s %s %s\n\r\033[K        %s%s%s\n' "$at" "$box" "$row" "$D" "$desc" "$R"
+  done
+}
+# tick_pieces <ticked> <piece…>: a checkbox list; sets PIECES, which may end up empty.
+tick_pieces() {
+  PIECES=$1; shift
+  i=0
+  for p in "$@"; do
+    i=$((i+1)); entry "$p"
+    row=$(printf '%-20s %s%s%s' "$c_label" "$D" "$(piece_state "$p")" "$R")
+    eval "row_$i=\$row desc_$i=\$c_desc"
+  done
+  tty_was=$(stty -g)
+  trap 'tick_stop 130' INT; trap 'tick_stop 143' TERM; trap 'tick_stop 129' HUP
+  # Ctrl-C and Ctrl-Z arrive as keys; reads give up after a second, so a signal or a closed terminal is noticed without a key
+  stty -icanon -echo min 0 time 10 -isig
+  say ''; say "${B}Which?${R} ${D}(up/down move, space ticks, Enter confirms, q cancels)${R}"
+  [ "$ACTION" = remove ] || say "${D}Unticked plugins are left as they are; make remove uninstalls.${R}"
+  cur=1 esc=0
+  printf '\033[?25l\033[?7l'
+  tick_draw "$@"
+  while :; do
+    key=$(dd bs=1 count=1 2>/dev/null | od -An -tu1 | tr -d ' \n')
+    case $esc:$key in
+      *:) esc=0; [ -t 0 ] || tick_stop 1; continue;;
+      *:27) esc=1; continue;;
+      1:91|1:79) esc=2; continue;;                              # ESC [ or ESC O: an arrow follows
+      2:65|0:107) [ $cur -gt 1 ] && cur=$((cur-1)) || cur=$#;;  # up, k
+      2:66|0:106) [ $cur -lt $# ] && cur=$((cur+1)) || cur=1;;  # down, j
+      0:32)
+        i=0 kept=
+        for p in "$@"; do
+          i=$((i+1)); was=
+          case " $PIECES " in *" $p "*) was=1;; esac
+          [ $i -eq $cur ] && { [ -n "$was" ] && was= || was=1; }
+          [ -n "$was" ] && kept="$kept $p"
+        done
+        PIECES=${kept# };;
+      0:10|0:13) break;;
+      0:113|0:81) tick_stop 0;;
+      *:3) tick_stop 130;;                                      # Ctrl-C
+    esac
+    esc=0
+    printf '\033[%sA' $(($# * 2)); tick_draw "$@"
+  done
+  tick_end
+}
+
+# ask_pieces <default> <piece…>: sets PIECES. Checkboxes on a terminal (remove starts with none ticked);
+# otherwise a numbered list, where empty takes the default.
 ask_pieces() {
   default=$1; shift
+  if can_tick $#; then
+    [ "$ACTION" = remove ] && ticked= || ticked=$default
+    tick_pieces "$ticked" "$@"
+    return 0
+  fi
   say ''; say "${B}Which?${R} ${D}(numbers separated by spaces; empty: $default)${R}"
   i=0
   for p in "$@"; do
@@ -285,11 +359,28 @@ ask_action() {
   done
 }
 
+# can_screen: a terminal big enough for scripts/tui.py, and a Python that can draw.
+can_screen() {
+  [ -z "$HELM_PLAIN$PIECES" ] && [ -t 0 ] && [ -t 1 ] || return 1
+  case $TERM in ''|dumb) return 1;; esac
+  size=$(stty size 2>/dev/null); lines=${size%% *} cols=${size##* }
+  [ "${lines:-0}" -ge 20 ] && [ "${cols:-0}" -ge 64 ] || return 1
+  "$HELM_PYTHON" -c 'import curses, sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1
+}
+
 cmd_setup() {
+  if can_screen; then
+    need_claude
+    SCOPE=$SCOPE "$HELM_PYTHON" -B "$ROOT/scripts/tui.py"; rc=$?
+    [ $rc -eq 3 ] || exit $rc # 3: it could not draw, so ask in plain text
+  fi
   printf '\n  %s⎈ %shelm setup%s\n' "$M" "$B" "$R"
   ask_scope; ask_action
   [ "$ACTION" = remove ] && { do_remove; return; }
-  if [ -z "$PIECES" ] && interactive; then load_list; ask_pieces "$DEFAULT" $(catalog); drop_list; fi
+  if [ -z "$PIECES" ] && interactive; then
+    load_list; ask_pieces "$DEFAULT" $(catalog); drop_list
+    [ -n "$PIECES" ] || { say 'Nothing ticked. Nothing installed.'; return 0; }
+  fi
   PIECES=${PIECES:-$DEFAULT}
   check_pieces $(catalog)
   for p in $PIECES; do
@@ -297,7 +388,8 @@ cmd_setup() {
     case $p in helm) helm_action;; *) install_piece "$p";; esac || failed="$failed $p"
   done
   [ -n "$failed" ] && die "${Y}✘${R} failed:$failed (see above)"
-  printf '\n%s✔ Done.%s In Claude Code: %s/reload-plugins%s, then %s/helm:brief%s.\n' "$G" "$R" "$B" "$R" "$B" "$R"
+  next=; case " $PIECES " in *' helm '*) next=", then $B/helm:brief$R";; esac
+  printf '\n%s✔ Done.%s In Claude Code: %s/reload-plugins%s%s.\n' "$G" "$R" "$B" "$R" "$next"
 }
 
 # do_remove: pick from what is installed at SCOPE and confirm (HELM_YES skips both), then uninstall PIECES.
@@ -309,8 +401,9 @@ do_remove() {
     here=; for p in $(catalog) $LEGACY; do removable "$(piece_id "$p")" && here="$here $p"; done
     [ -n "$here" ] || { say "Nothing to remove from $(scope_word $SCOPE)."; return 0; }
     ask_pieces "${here# }" $here; drop_list
+    [ -n "$PIECES" ] || { say 'Nothing ticked. Nothing removed.'; return 0; }
   fi
-  PIECES=${PIECES:-$DEFAULT $LEGACY}
+  PIECES=${PIECES:-$REMOVE $LEGACY}
   check_pieces $(catalog) $LEGACY
   if [ -z "$HELM_YES" ]; then
     if [ "$SCOPE" = user ]; then
@@ -363,6 +456,8 @@ tailed() {
 }
 cmd_test() {
   tailed 1 sh "$ROOT/scripts/helm.test.sh" || return 1
+  if "$HELM_PYTHON" -c 'import curses, pty' >/dev/null 2>&1; then tailed 3 "$HELM_PYTHON" -B "$ROOT/scripts/tui_test.py" || return 1
+  else miss 'setup screen tests skipped: no Python with curses'; fi
   # helm.test.sh runs `make` targets against a fake claude; the module tests need the real one
   need_claude; tailed 3 claude plugin test "$ROOT"
 }
@@ -378,7 +473,7 @@ cmd_help() {
   [ -t 1 ] && [ -z "$NO_COLOR" ] && [ -n "$TERM" ] && printf '\033[H\033[2J'
   version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
   printf '\n  %s⎈ %shelm%s %sv%s · Claude Code plugin%s\n\n' "$M" "$B" "$R" "$D" "$version" "$R"
-  printf '    %smake setup%s    install / update or remove helm and the plugins in scripts/catalog.txt %s(asks where, then which)%s\n' "$C" "$R" "$D" "$R"
+  printf '    %smake setup%s    install, update or remove helm and the plugins in scripts/catalog.txt %s(same as ./helm)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake remove%s   uninstall any of them %s(asks where and which, then confirms)%s\n' "$C" "$R" "$D" "$R"
   printf '    %smake status%s   what is installed, and where\n' "$C" "$R"
   printf '    %smake check%s    validate the plugin and run the tests\n' "$C" "$R"

@@ -30,16 +30,29 @@ The last two have a dash, not a colon: Claude Code does not allow `:` in a comma
 ## 📦 Install
 
 ```
-make setup     # asks: this project or every project, install or remove, and which entries of the list (Enter: helm, Matt Pocock skills, TokenEconomizer)
-               # if TokenEconomizer is installed, setup turns its micro-skill facts on (microskills=on) for the chosen scope; they call a model every 3 sessions, and te config set microskills=envfacts keeps them free
-make remove    # lists what is installed there, helm included; pick, confirm, and it uninstalls
+./helm         # the setup menu: install, update, remove, status, check (make setup opens it too)
+make remove    # lists what is installed there, helm included; tick, confirm, and it uninstalls
                # "every project" also removes installs made inside single projects (needs jq)
 make status    # what is installed, and where
 ```
 
 Then run `/reload-plugins` in Claude Code.
 
-The list is `scripts/catalog.txt`. To offer another plugin, add a line: `name|label|plugin id|marketplace source|description` (source `-` when Claude Code already knows the marketplace). `PIECES="helm mattpocock"` skips the question.
+Pick an option, then where (this project, every project or another folder), then which plugins. Arrows move, space ticks, Enter goes on and Esc goes back. Install starts with helm ticked and marks what is already there; Remove lists only what is installed and asks before it uninstalls. While something runs, `l` shows the log and `q` stops it. Remove under "every project" takes only the every-project install; `make remove` also clears the ones inside single projects.
+
+It needs Python 3.8 or newer with `curses`, and nothing else. Without that, in a window under 64x20, or with `HELM_PLAIN=1`, setup asks in plain text. If you tick TokenEconomizer, setup turns its micro-skill facts on (microskills=on) for the chosen scope; they call a model every 3 sessions, and `te config set microskills=envfacts` keeps them free.
+
+| Plugin | What it adds |
+| --- | --- |
+| helm | the four skills above |
+| [Matt Pocock skills](https://github.com/mattpocock/skills) | workflow skills: diagnose, review, TDD |
+| [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | prunes unused tools, learns repo facts |
+| [Superpowers](https://github.com/obra/superpowers) | a full workflow pack: brainstorm, plan, build |
+| [pstack](https://github.com/cursor/plugins/tree/main/pstack) | a full workflow pack: plan, delegate, verify |
+
+helm does not need or use any of the others. Matt Pocock skills, Superpowers and pstack overlap, so pick one of the three.
+
+The list is `scripts/catalog.txt`. To offer another plugin, add a line: `name|label|plugin id|marketplace source|description` (source `-` when Claude Code already knows the marketplace). Three more fields are optional and only for the screen: `|link|cost|group`; it warns when you would have two plugins of one group. `PIECES="helm mattpocock"` skips the question.
 
 From GitHub, without cloning: `/plugin install helm --marketplace ninjanazal/helm`.
 
@@ -103,7 +116,7 @@ sh bench/test.sh                        # free self-test: every check fails on t
 - **Tasks** (`bench/tasks/*`): a bug fix, a small feature, a refactor and a find-and-explain, all on `bench/fixture/` (a small POSIX sh library, `sh test.sh`). Each has `prompt.md`, a `check.sh` (exit 0 = pass) and a `solution.patch`.
 - **Memory and graph tasks:** `large-find-callers` (find every caller of a function) and `large-reuse-decision` (the answer sits only in a seeded `.claude/helm/knowledge/decisions.md`, copied from the task's `seed/` dir into both arms). Both arms can read that file.
 - **Large fixture:** the `large-*` tasks run on `bench/fixture-large/` (about 120 files; `sh bench/gen-large.sh` regenerates it). The report groups by model and fixture.
-- **Isolation:** each run gets a fresh copy of the fixture in a temp dir. Both arms use the same flags and enable mattpocock-skills; only the helm arm adds `--plugin-dir`. `--setting-sources project`, `--strict-mcp-config` and `--no-session-persistence` keep your user settings, plugins, MCP servers and sessions out of the runs.
+- **Isolation:** each run gets a fresh copy of the fixture in a temp dir. Both arms use the same flags and enable no other plugin; only the helm arm adds `--plugin-dir`. Results from before this change ran with mattpocock-skills enabled in both arms, so do not compare them with newer ones. `--setting-sources project`, `--strict-mcp-config` and `--no-session-persistence` keep your user settings, plugins, MCP servers and sessions out of the runs.
 - **Results:** one JSONL row per run in `bench/results.jsonl` (date, sha, model, task, arm, run, pass, token counts, `cost_usd`, `duration_ms`, turns). Rows from a dirty tree get a `-dirty` sha. The file is yours to commit or not; `bench/results.sample.jsonl` holds invented numbers that only demo the report.
 - **Report:** per model, per task and TOTAL: pass (runs passed/run), and the median tokens (input + output + cache read + cache creation), cost (the engine's estimate) and wall time, for helm and baseline, the delta (helm - baseline), delta %, and the same delta % for the previous sha, to see whether helm got better or worse. TOTAL sums the task medians.
 - **Costs:** about $0.05-0.11 per run on sonnet, so roughly $3 for a full run; each run is capped at `BUDGET=1` USD. Needs `claude` and `jq`.

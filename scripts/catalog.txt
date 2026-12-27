@@ -1,7 +1,10 @@
 # The plugins `make setup` and `make remove` offer, one per line:
-#   name|label|plugin id|marketplace source|description
+#   name|label|plugin id|marketplace source|description|link|cost|group
+# The last three are optional, and only the setup screen shows them: it warns when you would have two plugins of one group.
 # name: lowercase letters and digits. source: a GitHub owner/repo or git URL, or - when Claude Code already knows the marketplace.
 # helm and tokeneconomizer have their own install steps in helm.sh; any other line installs as a plain plugin.
-helm|helm plugin|helm@helm|ninjanazal/helm|skills: brief, fresh-start, commit, mr
-mattpocock|Matt Pocock skills|mattpocock-skills@claude-plugins-official|-|workflow skills: diagnose, review, TDD
-tokeneconomizer|TokenEconomizer|tokeneconomizer@tokeneconomizer|https://github.com/microsoft/TokenEconomizer.git|prunes unused tools, learns repo facts
+helm|helm plugin|helm@helm|ninjanazal/helm|skills: brief, fresh-start, commit, mr|https://github.com/ninjanazal/helm|four short skill descriptions per session|
+mattpocock|Matt Pocock skills|mattpocock-skills@claude-plugins-official|-|workflow skills: diagnose, review, TDD|https://github.com/mattpocock/skills|under 4k characters of skill descriptions per session; most skills load only when you call them|workflow
+tokeneconomizer|TokenEconomizer|tokeneconomizer@tokeneconomizer|https://github.com/microsoft/TokenEconomizer.git|prunes unused tools, learns repo facts|https://github.com/microsoft/TokenEconomizer|makes its own judge model calls; setup also turns on micro-skill facts (a model call every 3 sessions)|
+superpowers|Superpowers|superpowers@claude-plugins-official|-|full workflow pack: brainstorm, plan, build; overlaps Matt Pocock and pstack, pick one|https://github.com/obra/superpowers|about 3k characters of skill descriptions per session, plus a session-start hook|workflow
+pstack|pstack|pstack@cursor-plugins|cursor/plugins|full workflow pack: plan, delegate, verify; overlaps Matt Pocock and Superpowers, pick one|https://github.com/cursor/plugins/tree/main/pstack|almost nothing until you call it; its workflows start sub agents|workflow

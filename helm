@@ -1,0 +1,3 @@
+#!/bin/sh
+# ./helm opens the setup screen; ./helm <verb> runs any verb of scripts/helm.sh (./helm help lists them).
+exec sh "$(dirname "$0")/scripts/helm.sh" "${@:-setup}"

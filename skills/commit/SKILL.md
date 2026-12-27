@@ -12,7 +12,7 @@ Running this skill is the person's request to commit. Do not commit at any other
 - `git status --short` and `git diff --cached`.
 - Nothing staged: show the changed files in one short list and ask in one line whether to stage all of them or which ones. Stage only what they say. Never stage files that likely hold secrets (`.env`, credentials, keys); name them and skip them.
 - Read `git log --oneline -10` to match the repo's scopes and wording.
-- Run the task's checks first (evidence before claims), and, if mattpocock-skills is installed, run mattpocock-skills:code-review first.
+- Run the task's checks first (evidence before claims).
 
 ## 2. Write the message
 ```
