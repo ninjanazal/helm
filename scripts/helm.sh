@@ -2,7 +2,7 @@
 # helm setup script: the make targets call this. Asks where and what when a person is there to answer.
 #   sh scripts/helm.sh help|setup|remove|status|check|bench
 #   non-interactive (used by the old make names): install|uninstall <piece>, update, enable, disable, test, validate
-# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm mattpocock tokeneconomizer"  HELM_YES=1
+# Presets, all optional: SCOPE=local|user  PROJECT=<dir>  FROM=here|github  PIECES="helm lean mattpocock"  HELM_YES=1
 # On a terminal setup opens the screen in scripts/tui.py, which calls back here for each change; HELM_PLAIN=1 asks in plain text instead.
 # What setup and remove offer is in scripts/catalog.txt (HELM_CATALOG=<file> for another list).
 
@@ -10,15 +10,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PLUGIN=helm MARKETPLACE=helm GITHUB=ninjanazal/helm
 ID=$PLUGIN@$MARKETPLACE
 AD=i-have-adhd@i-have-adhd AD_MKT=ayghri/i-have-adhd
-TE=tokeneconomizer@tokeneconomizer TE_MKT=tokeneconomizer TE_SRC=https://github.com/microsoft/TokenEconomizer.git
+TE=tokeneconomizer@tokeneconomizer TE_MKT=tokeneconomizer
 TE_DIR=${HELM_TE_DIR:-$HOME/.local/share/helm/TokenEconomizer}
 TE_HOME=${TOKENECONOMIZER_HOME:-$HOME/.tokeneconomizer}
-TE_CC_MIN=300 TE_CC_MAX=329 TE_PY_MIN=10 # supported Claude Code 2.1.<min..max>, Python 3.<min>+
 HELM_PYTHON=${HELM_PYTHON:-python3}
 CATALOG=${HELM_CATALOG:-$ROOT/scripts/catalog.txt}
 DEFAULT=helm # ticked at the start of setup, and what a run with nobody to ask installs
-REMOVE="helm mattpocock tokeneconomizer" # what HELM_YES=1 remove takes when PIECES is empty
-LEGACY=adhd # installed by older helm; remove still cleans it up
+REMOVE="helm lean review mattpocock adhd tokeneconomizer" # what HELM_YES=1 remove takes when PIECES is empty
+LEGACY="adhd tokeneconomizer ponytail pstack" # offered by older helm; remove still lists them. A plugin dropped from the catalog goes here, in entry and in tui.py
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
   B=$(printf '\033[1m') D=$(printf '\033[2m') R=$(printf '\033[0m') G=$(printf '\033[32m')
@@ -83,10 +82,16 @@ piece_state() {
 # entry <piece>: its catalog line, in c_label c_id c_src c_desc; 1 when there is none. (c_more: link, cost and group, for the screen)
 entry() {
   [ "$1" = adhd ] && { c_label=i-have-adhd c_id=$AD c_src=$AD_MKT c_desc='installed by older helm'; return 0; }
+  [ "$1" = tokeneconomizer ] && { c_label=TokenEconomizer c_id=$TE c_src=- c_desc='installed by older helm'; return 0; }
   while IFS='|' read -r c_name c_label c_id c_src c_desc c_more || [ -n "$c_name" ]; do
     [ "$c_name" = "$1" ] && return 0
   done < "$CATALOG"
-  return 1
+  c_src=- c_desc='offered by older helm'
+  case $1 in
+    ponytail) c_label=Ponytail c_id=ponytail@ponytail;;
+    pstack) c_label=pstack c_id=pstack@cursor-plugins;;
+    *) return 1;;
+  esac
 }
 # catalog: every piece name, in file order.
 catalog() { while IFS='|' read -r c_name _ || [ -n "$c_name" ]; do case $c_name in ''|'#'*) ;; *) say "$c_name";; esac; done < "$CATALOG"; }
@@ -226,13 +231,11 @@ use_project() { [ -n "$PROJECT" ] && [ "$SCOPE" != user ] && { cd "$PROJECT" || 
 
 need_claude() { has_claude || die "${Y}○${R} claude not found: install Claude Code first."; }
 
-install_helm() {
-  need_claude
-  if at_scope "$ID"; then
-    done_ "helm already installed ($SCOPE)"
-  else
-    claude plugin install "$PLUGIN" --marketplace "$(source_)" --scope "$SCOPE" && done_ "helm installed ($SCOPE)"
-  fi
+# install_ours <piece>: a plugin of helm's own marketplace, from this clone or GitHub (FROM).
+install_ours() {
+  need_claude; entry "$1"
+  if at_scope "$c_id"; then done_ "$c_label already installed ($SCOPE)"
+  else claude plugin install "${c_id%@*}" --marketplace "$(source_)" --scope "$SCOPE" && done_ "$c_label installed ($SCOPE)"; fi
 }
 # install_plugin <id> <label>: install a plugin at SCOPE unless it is already there.
 install_plugin() { need_claude; if at_scope "$1"; then done_ "$2 already installed ($SCOPE)"; else claude plugin install "$1" --scope "$SCOPE" && done_ "$2 installed ($SCOPE)"; fi; }
@@ -268,53 +271,32 @@ install_plain() {
     || claude plugin marketplace add "$c_src" || return 1
   install_plugin "$c_id" "$c_label"
 }
-install_piece() { case $1 in helm|tokeneconomizer) "install_$1";; *) install_plain "$1";; esac; }
-
-# te_prereqs: 1 (with a reason) when TokenEconomizer cannot run here; warns when claude is outside its tested range.
-te_prereqs() {
-  "$HELM_PYTHON" -c "import sys; sys.exit(sys.version_info < (3, $TE_PY_MIN))" >/dev/null 2>&1 \
-    || { miss "TokenEconomizer skipped: needs Python 3.$TE_PY_MIN or newer ($HELM_PYTHON)"; return 1; }
-  v=$(claude --version 2>/dev/null | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)
-  [ -n "$v" ] || { miss 'TokenEconomizer skipped: claude version unreadable'; return 1; }
-  case $v in 2.1.*) pv=${v#2.1.}; [ "$pv" -ge "$TE_CC_MIN" ] && [ "$pv" -le "$TE_CC_MAX" ] && return 0;; esac
-  say "${Y}○${R} Claude Code $v is outside TokenEconomizer's supported 2.1.$TE_CC_MIN to 2.1.$TE_CC_MAX"
-}
-install_tokeneconomizer() {
-  need_claude
-  te_prereqs || return 0
-  if at_scope "$TE"; then done_ "TokenEconomizer already installed ($SCOPE)"; return 0; fi
-  { [ -d "$TE_DIR/.git" ] || git clone "$TE_SRC" "$TE_DIR"; } \
-    && { claude plugin marketplace list 2>/dev/null | grep -qw "$TE_MKT" || claude plugin marketplace add "$TE_DIR"; } && install_plugin "$TE" TokenEconomizer || return 1
-  t=$(te_cmd); facts=; g=
-  [ "$SCOPE" = user ] && g=' --global'
-  if [ -z "$t" ]; then miss 'TokenEconomizer facts not turned on: no te launcher found'
-  elif "$t" --host claude config$g set microskills=on; then facts=1
-  else miss "TokenEconomizer facts not turned on: run $t --host claude config$g set microskills=on"; fi
-  say "  ${D}TokenEconomizer makes its own judge model calls (extra cost)${facts:+, including micro-skill facts every 3 sessions (te config set microskills=envfacts stops that)}, and prunes unused tools in this project's .claude/settings.local.json; make remove restores them.${R}"
+# ours: the pieces that come from helm's own marketplace.
+ours() { for o in $(catalog); do ! is_ours "$o" || say "$o"; done; }
+is_ours() { case $(piece_id "$1") in *"@$MARKETPLACE") return 0;; esac; return 1; }
+install_piece() {
+  if is_ours "$1"; then install_ours "$1"; else install_plain "$1"; fi || return 1
+  [ "$1" != helm ] || add_statusline
 }
 
-# installed_anywhere <id>: 0 when any scope or project has the plugin. A failed listing counts as installed.
+# installed_anywhere <marketplace>: 0 when any scope or project has a plugin from it. A failed listing counts as installed.
 installed_anywhere() {
   has_claude || return 1
   if command -v jq >/dev/null 2>&1; then
     out=$(claude plugin list --json 2>/dev/null) || return 0
-    r=$(printf '%s' "$out" | jq -r --arg id "$1" 'any(.[]; .id == $id)' 2>/dev/null) || return 0
+    r=$(printf '%s' "$out" | jq -r --arg m "@$1" 'any(.[]; .id | endswith($m))' 2>/dev/null) || return 0
     [ "$r" = true ]
   else
     out=$(claude plugin list 2>/dev/null) || return 0
-    printf '%s' "$out" | grep -q "$1"
+    printf '%s\n' "$out" | grep -qE "@$1([[:space:]]|\$)"
   fi
 }
-# drop_marketplace <name> <id> <label>: unregister a marketplace once its plugin is installed nowhere.
+# drop_marketplace <name> <label>: unregister a marketplace once none of its plugins is installed anywhere.
 drop_marketplace() {
-  if installed_anywhere "$2"; then miss "$3 marketplace kept: plugin still installed elsewhere"
-  elif ! has_claude; then miss "$3 marketplace not removed: claude not found"
-  elif claude plugin marketplace remove "$1" >/dev/null 2>&1; then done_ "$3 marketplace removed"
-  else miss "$3 marketplace not registered"; fi
-}
-uninstall_helm() {
-  uninstall_plugin "$ID" helm
-  drop_marketplace helm "$ID" helm
+  if installed_anywhere "$1"; then miss "$2 marketplace kept: a plugin from it is still installed"
+  elif ! has_claude; then miss "$2 marketplace not removed: claude not found"
+  elif claude plugin marketplace remove "$1" >/dev/null 2>&1; then done_ "$2 marketplace removed"
+  else miss "$2 marketplace not registered"; fi
 }
 # te_cmd: the first executable te launcher (nothing when there is none).
 te_cmd() { for f in "$TE_HOME/bin/te" "$TE_DIR/plugin/scripts/te"; do [ -x "$f" ] && { say "$f"; return 0; }; done; return 0; }
@@ -335,16 +317,51 @@ uninstall_tokeneconomizer() {
     done
   fi
   uninstall_plugin "$TE" TokenEconomizer
-  drop_marketplace "$TE_MKT" "$TE" TokenEconomizer
+  drop_marketplace "$TE_MKT" TokenEconomizer
   say "  ~/.tokeneconomizer and $TE_DIR kept."
 }
-uninstall_adhd() { uninstall_plugin "$AD" i-have-adhd; drop_marketplace i-have-adhd "$AD" i-have-adhd; }
+uninstall_adhd() { uninstall_plugin "$AD" i-have-adhd; drop_marketplace i-have-adhd i-have-adhd; }
+
+SETTINGS=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json
+# add_statusline: point the user settings at helm's status line, unless a status line is set. Never fails the install.
+add_statusline() {
+  f=$SETTINGS
+  command -v jq >/dev/null 2>&1 || { miss 'status line not added: it needs jq'; return 0; }
+  mkdir -p "${f%/*}" && { [ -e "$f" ] || printf '{}\n' > "$f"; } || { say "${Y}✘${R} status line not added: cannot write $f"; return 0; }
+  if ! has_line=$(jq -r 'has("statusLine")' "$f" 2>/dev/null) || [ -z "$has_line" ]; then say "${Y}✘${R} status line not added: $f is not a JSON object"; return 0; fi
+  if [ "$has_line" = true ]; then
+    jq -e --arg own "$ROOT/scripts/statusline.sh" '.statusLine.command // "" | contains($own)' "$f" >/dev/null 2>&1 || miss "status line not added: $f already has one"
+    return 0
+  fi
+  # write through the file, not over it: it may be a symlink
+  if new=$(jq --arg own "$ROOT/scripts/statusline.sh" '.statusLine = {type: "command", command: ("sh " + ($own | @sh)), refreshInterval: 1}' "$f") \
+    && cp -p "$f" "$f.helm-bak" && printf '%s\n' "$new" > "$f"; then done_ "status line added (backup: $f.helm-bak)"
+  else say "${Y}✘${R} status line not added: cannot write $f"; fi
+}
+# drop_statusline: take helm's status line out of the user settings once helm is installed nowhere. Any other line stays.
+drop_statusline() {
+  f=$SETTINGS
+  [ -f "$f" ] && grep -q 'scripts/statusline\.sh' "$f" || return 0
+  command -v jq >/dev/null 2>&1 || { miss "status line kept: jq not found; delete statusLine from $f"; return 0; }
+  jq -e --arg own "$ROOT/scripts/statusline.sh" '.statusLine.command // "" | contains($own) or test("helm[^/]*/scripts/statusline\\.sh")' "$f" >/dev/null 2>&1 || return 0
+  left=$(claude plugin list --json 2>/dev/null | jq -r --arg id "$ID" 'any(.[]; .id == $id)' 2>/dev/null)
+  # no answer counts as installed
+  [ "$left" = false ] || { miss 'status line kept: helm is still installed somewhere, or the plugin list failed'; return 0; }
+  # write through the file, not over it: it may be a symlink
+  if new=$(jq 'del(.statusLine)' "$f") && cp -p "$f" "$f.helm-bak" && printf '%s\n' "$new" > "$f"; then done_ "status line removed (backup: $f.helm-bak)"
+  else say "${Y}✘${R} status line not removed: delete statusLine from $f"; fi
+}
 
 # uninstall_piece <piece>: a plain entry leaves its marketplace registered, since other plugins may come from it.
-uninstall_piece() { case $1 in helm|tokeneconomizer|adhd) "uninstall_$1";; *) entry "$1"; uninstall_plugin "$c_id" "$c_label";; esac; }
+uninstall_piece() {
+  case $1 in tokeneconomizer|adhd) "uninstall_$1"; return;; esac
+  entry "$1"; uninstall_plugin "$c_id" "$c_label"
+  ! is_ours "$1" || drop_marketplace "$MARKETPLACE" "$MARKETPLACE"
+  [ "$1" != helm ] || drop_statusline
+}
 
 # helm already installed: update it; otherwise install it.
-helm_action() { if at_scope "$ID"; then cmd_update; else install_helm; fi; }
+helm_action() { if at_scope "$ID"; then cmd_update; else install_piece helm; fi; }
 
 # ask_action: install/update (default) or remove. Sets ACTION.
 ask_action() {
@@ -403,7 +420,7 @@ do_remove() {
     ask_pieces "${here# }" $here; drop_list
     [ -n "$PIECES" ] || { say 'Nothing ticked. Nothing removed.'; return 0; }
   fi
-  PIECES=${PIECES:-$REMOVE $LEGACY}
+  PIECES=${PIECES:-$REMOVE}
   check_pieces $(catalog) $LEGACY
   if [ -z "$HELM_YES" ]; then
     if [ "$SCOPE" = user ]; then
@@ -444,10 +461,20 @@ cmd_status() {
   say ''
 }
 
-cmd_update() { need_claude; claude plugin marketplace update "$MARKETPLACE" && claude plugin update "$ID" --scope "${SCOPE:-local}" && say "${G}✔${R} Updated. Run ${B}/reload-plugins${R} to load it."; }
+# update [piece]: that piece, or every plugin of helm's marketplace installed at SCOPE (helm itself when none is found).
+cmd_update() {
+  need_claude; SCOPE=${SCOPE:-local} ids=
+  for u in ${1:-$(ours)}; do
+    is_ours "$u" || die "usage: make help  (cannot update: $u)"
+    i=$(piece_id "$u"); if [ -n "$1" ] || at_scope "$i"; then ids="$ids $i"; fi
+  done
+  claude plugin marketplace update "$MARKETPLACE" || return 1
+  rc=0; for i in ${ids:-$ID}; do claude plugin update "$i" --scope "$SCOPE" || rc=1; done
+  [ $rc -eq 0 ] && say "${G}✔${R} Updated. Run ${B}/reload-plugins${R} to load it."
+}
 cmd_enable() { need_claude; claude plugin enable "$ID" --scope "${SCOPE:-local}" && say "${G}✔${R} Enabled. Run ${B}/reload-plugins${R} in Claude Code."; }
 cmd_disable() { need_claude; claude plugin disable "$ID" --scope "${SCOPE:-local}"; }
-cmd_validate() { need_claude; claude plugin validate "$ROOT"; }
+cmd_validate() { need_claude; for d in "$ROOT" "$ROOT"/plugins/*/; do claude plugin validate "$d" || return 1; done; }
 # tailed <n> <cmd…>: run it, show the last n lines (all of it on failure), keep its exit status.
 tailed() {
   n=$1; shift; out=$("$@" 2>&1); rc=$?
@@ -485,7 +512,7 @@ verb=${1:-help}; [ $# -gt 0 ] && shift
 case $SCOPE in global) SCOPE=user;; esac
 use_project
 case $verb in
-  help|setup|remove|status|check|bench|update|enable|disable|test|validate) "cmd_$verb" ;;
+  help|setup|remove|status|check|bench|update|enable|disable|test|validate) "cmd_$verb" "$@" ;;
   install|uninstall)
     PIECES=${1:-?}; [ "$verb" = install ] && LEGACY=
     check_pieces $(catalog) $LEGACY

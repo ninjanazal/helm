@@ -30,7 +30,7 @@ if a[:2] == ["plugin", "list"]:
     print(json.dumps(state)); sys.exit()
 scope = a[a.index("--scope") + 1] if "--scope" in a else ""
 if a[1] in ("install", "uninstall"):
-    pid = "helm@helm" if a[2] == "helm" else a[2]
+    pid = a[2] if "@" in a[2] else a[2] + "@helm"
     if pid in os.environ.get("STUB_FAIL", ""): print("no network"); sys.exit(1)
     if pid in os.environ.get("STUB_SLOW", ""): time.sleep(30)
     state = [r for r in state if not (r["id"] == pid and r["scope"] == scope and r.get("projectPath") in (None, os.getcwd()))]
@@ -58,7 +58,7 @@ class Run:
                 open(os.path.join(tmp, name), "w").close()
             with open(tmp + "/state.json", "w") as f:
                 json.dump([dict(r, projectPath=self.proj) if r["scope"] == "local" else r for r in state], f)
-            full = {k: v for k, v in os.environ.items() if k not in ("SCOPE", "PIECES", "PROJECT", "HELM_YES", "HELM_PLAIN", "HELM_CATALOG", "FROM", "LC_ALL")}
+            full = {k: v for k, v in os.environ.items() if k not in ("SCOPE", "PIECES", "PROJECT", "HELM_YES", "HELM_PLAIN", "HELM_CATALOG", "FROM", "LC_ALL", "CLAUDE_CONFIG_DIR")}
             full.update(PATH=tmp + "/bin:" + os.environ["PATH"], STUB_DIR=tmp, TERM="xterm-256color", LANG="C.UTF-8", HOME=tmp,
                         HELM_PYTHON=sys.executable, HELM_TE_DIR=tmp + "/te", TOKENECONOMIZER_HOME=tmp + "/tehome")
             full.update(env)
@@ -106,6 +106,7 @@ class Run:
 
 
 HELM = {"id": "helm@helm", "scope": "local"}
+LEAN = {"id": "helm-lean@helm", "scope": "local"}
 MATT = {"id": "mattpocock-skills@claude-plugins-official", "scope": "local"}
 SUPER = "superpowers@claude-plugins-official"
 DONE = "reload-plugins"
@@ -123,14 +124,14 @@ def remove(keys, *rest):
 # every screen run, started together: most of their time is waiting
 RUNS = {
     "enter": dict(steps=install("\r", (DONE, "q"))),
-    "swap": dict(steps=install(" " + DOWN * 3 + " \r", (DONE, "q"))),
+    "swap": dict(steps=install(" " + DOWN * 4 + " \r", (DONE, "q"))),
     "nothing": dict(steps=install(" \r", ("Nothing is ticked", "\x03"))),
     "installed": dict(steps=install(" \r", ("Nothing is ticked", "\x03")), state=[HELM]),
     "remove": dict(steps=remove(DOWN + " \r", ("Remove Matt Pocock skills?", "y"), (DONE, "q")), state=[HELM, MATT]),
     "decline": dict(steps=remove(DOWN + " \r", ("Remove Matt Pocock skills?", "n"), ("space", "\x03")), state=[HELM, MATT]),
     "empty": dict(steps=[(HOME, "3"), ("Where?", "1"), ("Nothing is installed there", "q"), ("Where?", "q"), (HOME, "q")]),
-    "update": dict(steps=[(HOME, "2"), ("Where?", "1"), (DONE, "q")], state=[HELM]),
-    "noupdate": dict(steps=[(HOME, "2"), ("Where?", "1"), ("helm is not installed there", "q"), (HOME, "q")]),
+    "update": dict(steps=[(HOME, "2"), ("Where?", "1"), (DONE, "q")], state=[HELM, LEAN]),
+    "noupdate": dict(steps=[(HOME, "2"), ("Where?", "1"), ("No helm plugin is installed there", "q"), (HOME, "q")]),
     "user": dict(steps=[(HOME, "1"), ("Where?", "2"), ("Cost:", "\r"), (DONE, "q")]),
     "preset": dict(steps=[(HOME, "1"), ("Cost:", "\r"), (DONE, "q")], SCOPE="user"),
     "again": dict(steps=install("\r", (DONE, "\r"), (HOME, "3"), ("Where?", "1"), ("Which plugins?", " \r"), ("Remove helm plugin?", "y"), (DONE, "q"))),
@@ -139,8 +140,8 @@ RUNS = {
     "menuquit": dict(steps=[(HOME, UP + "\r")]),
     "ctrl-c": dict(steps=[(HOME, "\x03")]),
     "sigterm": dict(steps=[(HOME, None)], sig=signal.SIGTERM),
-    "failure": dict(steps=install(DOWN * 3 + " \r", ("no network", "l"), ("install Superpowers", "q"), ("Finished", "q")), STUB_FAIL=SUPER),
-    "stop": dict(steps=install(DOWN * 3 + " \r", ("Installing", "q"), ("again", "q"), ("not run", "q")), STUB_SLOW="helm@helm"),
+    "failure": dict(steps=install(DOWN * 4 + " \r", ("no network", "l"), ("install Superpowers", "q"), ("Finished", "q")), STUB_FAIL=SUPER),
+    "stop": dict(steps=install(DOWN * 4 + " \r", ("Installing", "q"), ("again", "q"), ("not run", "q")), STUB_SLOW="helm@helm"),
     "nolist": dict(steps=[("list failed", "1"), ("Where?", "1"), ("tries again", " \r\x03")], files=["nolist"]),
     "path": dict(steps=[(HOME, "1"), ("Where?", "3"), ("Path:", "\x15/nope\r"), ("Not a folder", "\x15..\r"), ("Cost:", "\r"), (DONE, "q")]),
     "small": dict(steps=[("Where?", "\r"), ("path?", "\r"), ("What?", "\r"), ("Which?", "\r")], size=(12, 100)),
@@ -181,7 +182,7 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(self.get("empty").changes(), [])
 
     def test_update(self):
-        self.assertEqual(self.get("update").changes(), ["plugin update helm@helm --scope local"])
+        self.assertEqual(self.get("update").changes(), ["plugin update helm@helm --scope local", "plugin update helm-lean@helm --scope local"])
         self.assertEqual(self.get("noupdate").changes(), [])
 
     def test_install_then_remove_in_one_go(self):
@@ -250,8 +251,8 @@ class ModelTest(unittest.TestCase):
         self.assertEqual([e.name for e in self.m.choices()], ["b"])
 
     def test_remove_offers_a_plugin_of_older_helm(self):
-        self.start("remove", {"id": tui.LEGACY.id, "scope": "local", "projectPath": "/tmp"})
-        self.assertEqual(self.m.choices(), [tui.LEGACY])
+        self.start("remove", *({"id": e.id, "scope": "local", "projectPath": "/tmp"} for e in tui.LEGACY))
+        self.assertEqual(self.m.choices(), tui.LEGACY)
 
     def test_another_project_does_not_count(self):
         self.start("remove", self.record("a", path="/usr"), self.record("a", "project", "/tmp"))

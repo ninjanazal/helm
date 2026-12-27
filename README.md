@@ -2,7 +2,7 @@
 
 > Start every task from a complete prompt, and hand work over cleanly.
 
-helm is a Claude Code plugin of four skills and two per-project switches. A skill does something only when it is used. The switches are one small hooks module (`hooks/auto.ts`); until you set one it submits nothing and adds nothing to Claude's context.
+helm is a Claude Code plugin of four skills and two per-project switches, with two optional plugins beside it, lean and review. A skill does something only when it is used. The switches are one small hooks module (`hooks/auto.ts`); until you set one it submits nothing and adds nothing to Claude's context.
 
 | Command | What it does |
 | --- | --- |
@@ -14,6 +14,15 @@ helm is a Claude Code plugin of four skills and two per-project switches. A skil
 | `/helm-subagents [on\|off]` | Allow or block sub agents; no argument shows the setting |
 
 The last two have a dash, not a colon: Claude Code does not allow `:` in a command a hooks module adds.
+
+## 🪶 Lean and review (optional)
+
+Each is a plugin of its own: tick it in `./helm`, with or without helm itself.
+
+- **helm lean** gives Claude a short set of coding rules at each session start, clear and compact: the smallest complete change, reuse before new code, and no shortcuts. When a shortcut caused a bug, Claude fixes the cause and changes how the thing is done, so the shortcut is hard to repeat. It is on wherever it is installed; remove it to turn it off. Sub agents don't get the rules.
+- **helm review** adds `/helm-review:review [files, commit, branch or PR]`. It reports bugs, safety, load, missing tests, shortcuts and needless code as numbered findings, and changes nothing. With no argument it reviews your uncommitted changes, or the last commit.
+
+The ideas come from [Ponytail](https://github.com/DietrichGebert/ponytail); the text is helm's own.
 
 ## 🔁 Automatic handoff (optional)
 
@@ -40,17 +49,17 @@ Then run `/reload-plugins` in Claude Code.
 
 Pick an option, then where (this project, every project or another folder), then which plugins. Arrows move, space ticks, Enter goes on and Esc goes back. Install starts with helm ticked and marks what is already there; Remove lists only what is installed and asks before it uninstalls. While something runs, `l` shows the log and `q` stops it. Remove under "every project" takes only the every-project install; `make remove` also clears the ones inside single projects.
 
-It needs Python 3.8 or newer with `curses`, and nothing else. Without that, in a window under 64x20, or with `HELM_PLAIN=1`, setup asks in plain text. If you tick TokenEconomizer, setup turns its micro-skill facts on (microskills=on) for the chosen scope; they call a model every 3 sessions, and `te config set microskills=envfacts` keeps them free.
+It needs Python 3.8 or newer with `curses`, and nothing else. Without that, in a window under 64x20, or with `HELM_PLAIN=1`, setup asks in plain text.
 
 | Plugin | What it adds |
 | --- | --- |
 | helm | the four skills above |
+| helm lean | coding rules: the smallest complete change, no shortcuts |
+| helm review | `/helm-review:review`, a review of a change |
 | [Matt Pocock skills](https://github.com/mattpocock/skills) | workflow skills: diagnose, review, TDD |
-| [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | prunes unused tools, learns repo facts |
 | [Superpowers](https://github.com/obra/superpowers) | a full workflow pack: brainstorm, plan, build |
-| [pstack](https://github.com/cursor/plugins/tree/main/pstack) | a full workflow pack: plan, delegate, verify |
 
-helm does not need or use any of the others. Matt Pocock skills, Superpowers and pstack overlap, so pick one of the three.
+helm does not need or use any of the others. Matt Pocock skills and Superpowers overlap, so pick one of the two.
 
 The list is `scripts/catalog.txt`. To offer another plugin, add a line: `name|label|plugin id|marketplace source|description` (source `-` when Claude Code already knows the marketplace). Three more fields are optional and only for the screen: `|link|cost|group`; it warns when you would have two plugins of one group. `PIECES="helm mattpocock"` skips the question.
 
@@ -61,6 +70,10 @@ After updating helm, run `/reload-plugins` or restart `claude`.
 ### Upgrading from 0.2
 
 The usage band, lean, calm and testing modes, the knowledge, table, mode and deck tools, `/helm:retro` and `/helm:karpathy-guidelines` are gone, and mattpocock-skills is no longer a dependency (it is still in the setup list). helm no longer reads or writes `.claude/helm/knowledge/`; your notes there are plain Markdown, to keep or delete. These leftovers can be deleted: `.claude/helm/graph.json`, `lean`, `calm` and `testing`.
+
+Setup no longer offers Ponytail or pstack, but Remove still lists them where they are installed.
+
+Setup no longer offers TokenEconomizer. If you have it, `make remove` still gives back the tools it pruned and uninstalls it.
 
 ### Upgrading from atlas
 
@@ -80,13 +93,13 @@ An old `i-have-adhd` install (its hook needs `node`): `make remove` still remove
 
 `scripts/statusline.sh` draws the old usage band in Claude Code's status line: model and effort, gauges for context, 5h and week limits with time to reset, the tokens in the current context, and the pet at the right edge. After the model it shows `agents on` or `agents off`, and with a handoff target the context gauge ends in `⟳150k`: dim, yellow from 80% of the target, red at or over it. Gauges are green, yellow from 70% and red from 90%, and the pet's face follows the context. The context figure and % are the share of the model's window; its color and the pet follow how close auto-compact is, which can come much earlier (near 400k on a 1M model). A figure Claude Code does not send is left out, and a narrow terminal drops cells from the right. While Claude works the pet paces and chatters, a light sweeps the context gauge and the arrows blink; when it goes quiet the pet naps. "Working" is a guess (the transcript was written in the last 20 seconds), so it can doze off during a long step. `refreshInterval` redraws it every second; leave it out for a still line. It needs `jq`.
 
-It is not part of the plugin and `make setup` does not install it. Add this to `~/.claude/settings.json`, with the path of your clone:
+Installing helm with `./helm` or `make setup` adds it to `~/.claude/settings.json`, for every project, whichever scope you install at (needs `jq`; the old file is kept as `settings.json.helm-bak`). A status line you already have stays, and updating helm does not add it. After an install with `/plugin install` or an update, add it yourself, with the path of your clone:
 
 ```json
 "statusLine": { "type": "command", "command": "sh \"/path/to/helm/scripts/statusline.sh\"", "refreshInterval": 1 }
 ```
 
-To remove it, delete that key. Moving or deleting the clone breaks the line.
+Removing helm with `./helm` or `make remove` also deletes that key once helm is installed nowhere (needs `jq`; the old file is kept as `settings.json.helm-bak`). `claude plugin uninstall` does not: delete the key yourself. Moving or deleting the clone breaks the line.
 
 ## 📁 Where helm keeps files
 

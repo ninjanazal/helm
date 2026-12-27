@@ -1,0 +1,13 @@
+{
+  "name": "helm-lean",
+  "version": "0.1.0",
+  "description": "Coding rules for every session: the smallest complete change, and no shortcuts.",
+  "license": "MIT",
+  "author": {
+    "name": "Eurico Martins"
+  },
+  "repository": "https://github.com/ninjanazal/helm",
+  "keywords": [
+    "code quality", "simplicity"
+  ]
+}

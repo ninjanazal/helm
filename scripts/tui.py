@@ -33,8 +33,11 @@ class Entry:
         self.name, self.label, self.id, self.source, self.desc, self.link, self.cost, self.group = f[:8]
 
 
-# installed by older helm; offered only for removal
-LEGACY = Entry("adhd|i-have-adhd|i-have-adhd@i-have-adhd|-|installed by older helm")
+# offered by older helm; listed only for removal (keep in step with LEGACY in helm.sh)
+LEGACY = [Entry("adhd|i-have-adhd|i-have-adhd@i-have-adhd|-|installed by older helm"),
+          Entry("tokeneconomizer|TokenEconomizer|tokeneconomizer@tokeneconomizer|-|installed by older helm"),
+          Entry("ponytail|Ponytail|ponytail@ponytail|-|offered by older helm"),
+          Entry("pstack|pstack|pstack@cursor-plugins|-|offered by older helm")]
 
 
 def read_catalog(path):
@@ -82,18 +85,20 @@ class Model:
         """Start a fresh choice. Install starts with helm ticked, unless this project already has it some way."""
         self.mode, self.cursor, self.ticks = mode, 0, set()
         helm = self.find("helm")
-        if mode == "update" or (mode == "install" and helm and not any(self.installed(helm, s) for s in ("user", "project", "local"))):
+        if mode == "update":
+            self.ticks = {e.name for e in self.choices()}
+        elif mode == "install" and helm and not any(self.installed(helm, s) for s in ("user", "project", "local")):
             self.ticks.add("helm")
 
     def find(self, name):
-        return next((e for e in self.entries if e.name == name), None)
+        return next((e for e in self.entries + LEGACY if e.name == name), None)
 
     def choices(self):
         """What the list offers: everything to install, or only what is there to remove or update."""
         if self.mode == "install":
             return self.entries
-        there = [e for e in self.entries + [LEGACY] if self.installed(e)]
-        return there if self.mode == "remove" else [e for e in there if e.name == "helm"]
+        there = [e for e in self.entries + LEGACY if self.installed(e)]
+        return there if self.mode == "remove" else [e for e in there if e.id.endswith("@helm")]
 
     def can_tick(self, entry):
         return self.mode != "install" or not self.installed(entry)
@@ -224,7 +229,7 @@ class Worker:
                 continue
             self.status[e.name] = ("run", DOING[action])
             self.log += ["", "── %s %s" % (action, e.label)]
-            args = {"install": ["install", e.name], "remove": ["uninstall", e.name], "update": ["update"]}[action]
+            args = {"install": ["install", e.name], "remove": ["uninstall", e.name], "update": ["update", e.name]}[action]
             rc, last = self.run(args, cwd, SCOPE=model.scope)
             if action == "update":
                 good = rc == 0
@@ -268,7 +273,7 @@ LOGO_ASCII = r"""
 
 MENU = [
     ("install", "Install", "add plugins"),
-    ("update", "Update", "get the latest helm"),
+    ("update", "Update", "get the latest helm plugins"),
     ("remove", "Remove", "uninstall plugins"),
     ("status", "Status", "see what is installed, and where"),
     ("check", "Check", "validate helm and run its tests"),
@@ -480,7 +485,7 @@ class Screen:
         for name, (state, text) in list(w.status.items()):
             mark, attr = marks[state]
             self.put(y, 3, mark, attr)
-            x = self.put(y, 5, (self.m.find(name) or LEGACY).label, self.bold)
+            x = self.put(y, 5, self.m.find(name).label, self.bold)
             if state != "bad":
                 self.put(y, x + 2, text, self.dim)
             else:
@@ -498,8 +503,9 @@ class Screen:
 
     def draw_status(self):
         self.title("Status", "Seen from " + short(self.m.project))
-        wide = max(len(e.label) for e in self.m.entries)
-        for i, e in enumerate(self.m.entries if self.loaded else []):
+        entries = self.m.entries + [e for e in LEGACY if self.m.places(e)]
+        wide = max(len(e.label) for e in entries)
+        for i, e in enumerate(entries if self.loaded else []):
             places = self.m.places(e)
             self.put(4 + i, 3, self.g["ok"] if places else " ", self.attr["good"])
             x = self.put(4 + i, 5, e.label.ljust(wide), 0 if places else self.dim)
@@ -553,7 +559,7 @@ class Screen:
                 self.apply()
             else:
                 self.page = "where" if self.ask_where else "home"
-                self.note = "helm is not installed there"
+                self.note = "No helm plugin is installed there"
 
     def apply(self):
         self.page = "run"

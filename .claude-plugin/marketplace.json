@@ -7,6 +7,16 @@
       "name": "helm",
       "source": "./",
       "description": "Four skills for Claude Code sessions: brief, fresh-start, commit and mr."
+    },
+    {
+      "name": "helm-lean",
+      "source": "./plugins/lean",
+      "description": "Coding rules for every session: the smallest complete change, and no shortcuts."
+    },
+    {
+      "name": "helm-review",
+      "source": "./plugins/review",
+      "description": "One skill that reviews a change and reports numbered findings."
     }
   ]
 }

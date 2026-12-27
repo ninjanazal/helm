@@ -3,11 +3,11 @@
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
-for c in claude git; do
+for c in claude; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n[ "$1 $2" = "plugin list" ] && cat "%s/list$([ "$3" = --json ] && echo .json)" 2>/dev/null\n[ "%s $1" = "claude --version" ] && echo "${STUB_VERSION-2.1.310} (Claude Code)"\n[ "$1 $2 $3" = "plugin marketplace list" ] && cat "%s/mlist" 2>/dev/null\n[ "%s $1" = "git clone" ] && ! case "%s $*" in $STUB_FAIL) true;; *) false;; esac && mkdir -p "$3/.git"\ncase "%s $*" in $STUB_FAIL) exit 1;; esac\nexit 0\n' "$c" "$T" "$T" "$c" "$T" "$c" "$c" "$c" "$c" > "$T/bin/$c"; chmod +x "$T/bin/$c"
 done
-export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome"
-unset SCOPE FROM PIECES HELM_CATALOG HELM_YES STUB_FAIL STUB_VERSION
+export PATH="$T/bin:$PATH" HELM_PYTHON=true NO_COLOR=1 HELM_TE_DIR="$T/tedir" TOKENECONOMIZER_HOME="$T/tehome" CLAUDE_CONFIG_DIR="$T/claude"
+unset SCOPE FROM PIECES HELM_CATALOG HELM_YES STUB_FAIL
 fails=0; n=0
 ok()   { n=$((n+1)); printf 'ok   %s\n' "$1"; }
 bad()  { n=$((n+1)); fails=$((fails+1)); printf 'FAIL %s\n' "$1"; [ -f "$T/out" ] && sed 's/^/     | /' "$T/out"; }
@@ -82,19 +82,26 @@ has "$T/out" 'Nothing removed' && ! has "$T/calls" uninstall && ok 'remove: decl
 # picking from the catalog
 check() { if [ $? -eq 0 ]; then ok "$1"; else bad "$1"; fi; }
 installs() { grep -c 'plugin install' "$T/calls"; }
-printf '1\n\n1\n2\n' | run setup
+printf '1\n\n1\n4\n' | run setup
 [ "$(installs)" = 1 ] && has "$T/calls" "plugin install $MP_ID --scope local" && has "$T/out" 'not installed'; check 'setup: picking one installs only that one (local)'
-printf '2\n1\n2 1 2\n' | run setup
+printf '2\n1\n4 1 4\n' | run setup
 [ "$(installs)" = 2 ] && has "$T/calls" "plugin install $MP_ID --scope user" && has "$T/calls" 'install helm --marketplace .* --scope user'; check 'setup: picks work for every project, a repeat counts once'
 printf '1\n\n1\n\n' | run setup
 [ "$(installs)" = 1 ] && has "$T/calls" 'install helm'; check 'setup: Enter installs only helm'
-printf '1\n\n1\n1 9\n*\n0\n2\n' | run setup
+printf '1\n\n1\n1 9\n*\n0\n4\n' | run setup
 [ "$(grep -c 'not a choice' "$T/out")" = 3 ] && [ "$(installs)" = 1 ] && has "$T/calls" "plugin install $MP_ID"; check 'setup: an unknown number is re-asked and installs nothing'
 for sc in local user; do
   listed $sc helm@helm $MP_ID
   if [ $sc = local ]; then printf '1\n\n1\ny\n'; else printf '2\n1\ny\n'; fi | run remove
   has "$T/calls" "plugin uninstall helm@helm --scope $sc" && [ "$(grep -c 'plugin uninstall' "$T/calls")" = 1 ] && ! has "$T/out" TokenEconomizer; check "remove: helm alone leaves the others, and lists only what is installed ($sc)"
 done
+for id in ponytail@ponytail pstack@cursor-plugins; do
+  listed user $id
+  printf '2\n1\ny\n' | run remove
+  has "$T/calls" "plugin uninstall $id --scope user"; check "remove: offers $id, which setup no longer lists"
+done
+reset; SCOPE=user HELM_YES=1 sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1
+has "$T/calls" 'uninstall helm@helm' && ! has "$T/calls" 'uninstall p'; check 'remove: unattended leaves ponytail and pstack alone'
 unlisted
 printf '1\n\n' | run remove
 has "$T/out" 'Nothing to remove' && ! has "$T/calls" uninstall; check 'remove: nothing installed at the scope says so'
@@ -112,7 +119,7 @@ if command -v jq >/dev/null 2>&1; then
 fi
 listed local helm@helm
 printf '1\n\n1\ny\n' | STUB_FAIL='claude plugin uninstall*' run remove
-has "$T/out" 'helm not removed (local)' && ! has "$T/out" 'helm not installed'; check 'remove: a failed uninstall is reported as a failure'
+has "$T/out" 'helm plugin not removed (local)' && ! has "$T/out" 'helm plugin not installed'; check 'remove: a failed uninstall is reported as a failure'
 unlisted
 { cat scripts/catalog.txt; printf 'demo|Demo tools|demo-tools@demo-market|acme/demo|a plain plugin'; } > "$T/catalog"
 export HELM_CATALOG="$T/catalog"
@@ -124,8 +131,8 @@ listed local demo-tools@demo-market
 printf '1\n\n1\ny\n' | run remove
 has "$T/calls" 'plugin uninstall demo-tools@demo-market --scope local' && ! has "$T/calls" 'marketplace remove'; check 'catalog: a new line removes'
 unlisted; unset HELM_CATALOG
-reset; PIECES='superpowers pstack' sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1
-[ "$(installs)" = 2 ] && has "$T/calls" 'install superpowers@claude-plugins-official' && has "$T/calls" 'marketplace add cursor/plugins' && has "$T/calls" 'install pstack@cursor-plugins'; check 'catalog: superpowers and pstack install, the pstack marketplace first'
+reset; PIECES='superpowers review' sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1
+[ "$(installs)" = 2 ] && has "$T/calls" 'install superpowers@claude-plugins-official' && has "$T/calls" 'install helm-review --marketplace'; check 'catalog: superpowers and review install'
 
 # the checkbox list needs a real terminal: tick <verb> <keys> runs one in a pty; $T/tty says "same" when stty is restored
 if command -v python3 >/dev/null 2>&1; then
@@ -152,8 +159,8 @@ sys.stdout.buffer.write(out)
 PY
   tick() { reset; rm -f "$T/tty"; TERM=xterm HELM_PLAIN=1 SCOPE=local python3 "$T/drive.py" "$1" "$2" "$T" > "$T/out" 2>&1; has "$T/tty" same && ! has "$T/out" TIMEOUT; }
   tick setup '\n' && [ "$(installs)" = 1 ] && has "$T/calls" 'install helm'; check 'tick: Enter installs helm, the only one ticked'
-  tick setup ' \x1b[B\x1b[B\x1b[B \n' && [ "$(installs)" = 1 ] && has "$T/calls" 'install superpowers@'; check 'tick: helm off and superpowers on installs only superpowers'
-  tick setup ' \x1bOA \n' && [ "$(installs)" = 1 ] && has "$T/calls" 'install pstack@'; check 'tick: up from the top wraps to the last row'
+  tick setup ' \x1b[B\x1b[B\x1b[B\x1b[B \n' && [ "$(installs)" = 1 ] && has "$T/calls" 'install superpowers@'; check 'tick: helm off and superpowers on installs only superpowers'
+  tick setup ' \x1bOA \n' && [ "$(installs)" = 1 ] && has "$T/calls" 'install superpowers@'; check 'tick: up from the top wraps to the last row'
   tick setup ' \n' && [ "$(installs)" = 0 ] && has "$T/out" 'Nothing ticked'; check 'tick: nothing ticked installs nothing'
   tick setup 'q' && [ "$(installs)" = 0 ] && has "$T/out" Cancelled; check 'tick: q cancels and restores the terminal'
   tick setup '\x03' && [ "$(installs)" = 0 ] && has "$T/out" Cancelled; check 'tick: Ctrl-C cancels and restores the terminal'
@@ -187,40 +194,6 @@ reset; YES=1 sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1; e=$?
 
 # tokeneconomizer piece
 TE_ID=tokeneconomizer@tokeneconomizer
-printf '1\n\n\n1 3\n' | run setup
-c=$(grep -n 'git clone https://github.com/microsoft/TokenEconomizer.git '"$T"'/tedir' "$T/calls" | cut -d: -f1); m=$(grep -n "plugin marketplace add $T/tedir" "$T/calls" | cut -d: -f1); i=$(grep -n "plugin install $TE_ID --scope local" "$T/calls" | cut -d: -f1)
-[ -n "$c" ] && [ -n "$m" ] && [ -n "$i" ] && [ "$c" -lt "$m" ] && [ "$m" -lt "$i" ] && ok 'setup: picking tokeneconomizer installs it, marketplace first' || bad 'setup: picking tokeneconomizer installs it, marketplace first'
-printf '1\n\n\n1 3\n' | HELM_PYTHON=false run setup; e=$?
-! has "$T/calls" 'git clone' && ! has "$T/calls" "install $TE_ID" && has "$T/out" 'TokenEconomizer skipped' && [ $e -eq 0 ] && has "$T/calls" 'plugin install helm' && ok 'setup: python too old skips tokeneconomizer' || bad 'setup: python too old skips tokeneconomizer'
-printf '1\n\n\n1 3\n' | STUB_VERSION= run setup; e=$?
-! has "$T/calls" 'git clone' && has "$T/out" 'TokenEconomizer skipped' && has "$T/out" unreadable && [ $e -eq 0 ] && ok 'setup: unreadable claude version skips tokeneconomizer' || bad 'setup: unreadable claude version skips tokeneconomizer'
-for v in 2.1.337 2.1.330 2.1.299 2.2.0; do
-  printf '1\n\n\n1 3\n' | STUB_VERSION=$v run setup; e=$?
-  has "$T/out" outside && has "$T/out" 2.1.300 && has "$T/calls" "install $TE_ID" && [ $e -eq 0 ] && ok "setup: out-of-range claude warns and installs ($v)" || bad "setup: out-of-range claude warns and installs ($v)"
-done
-for v in 2.1.300 2.1.329; do
-  printf '1\n\n\n1 3\n' | STUB_VERSION=$v run setup; e=$?
-  has "$T/calls" "install $TE_ID" && ! has "$T/out" outside && [ $e -eq 0 ] && ok "setup: in-range claude installs without a warning ($v)" || bad "setup: in-range claude installs without a warning ($v)"
-done
-printf '[{"id":"%s","scope":"local","projectPath":"%s"}]\n' "$TE_ID" "$(pwd)" > "$T/list.json"
-printf '1\n\n\n1 3\n' | run setup
-! has "$T/calls" 'git clone' && ! has "$T/calls" 'marketplace add' && ! has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer already installed is a no-op' || bad 'setup: tokeneconomizer already installed is a no-op'
-rm -f "$T/list.json"
-reset; mkdir -p "$T/tedir/.git"; printf '1\n\n\n1 3\n' | HELM_INTERACTIVE=1 sh scripts/helm.sh setup > "$T/out" 2>&1
-! has "$T/calls" 'git clone' && has "$T/calls" "marketplace add $T/tedir" && ok 'setup: existing clone is reused' || bad 'setup: existing clone is reused'
-printf '1\n\n\n1 3\n' | STUB_FAIL='git clone*' run setup; e=$?
-[ $e -ne 0 ] && has "$T/out" failed && has "$T/calls" 'plugin install helm' && ok 'setup: tokeneconomizer clone failure is reported' || bad 'setup: tokeneconomizer clone failure is reported'
-printf '1\n\n\n1 3\n' | STUB_FAIL='claude plugin marketplace add*' run setup; e=$?
-[ $e -ne 0 ] && has "$T/out" tokeneconomizer && has "$T/out" failed && has "$T/calls" 'install helm' && ! has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer marketplace add failure is reported' || bad 'setup: tokeneconomizer marketplace add failure is reported'
-printf '1\n\n\n1 3\n' | run setup
-has "$T/out" judge && has "$T/out" settings.local.json && ok 'setup: install prints the cost note' || bad 'setup: install prints the cost note'
-
-rm -f "$T/list.json"
-printf 'tokeneconomizer\n' > "$T/mlist"
-printf '1\n\n\n1 3\n' | run setup
-rm -f "$T/mlist"
-! has "$T/calls" 'plugin marketplace add' && has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer marketplace already registered is not re-added' || bad 'setup: tokeneconomizer marketplace already registered is not re-added'
-
 # tokeneconomizer remove, status
 mkte() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\necho "te $*" >> "%s/calls"\n' "$T" > "$1"; chmod +x "$1"; }
 rmte() { printf '1\n\ny\n' | PIECES=tokeneconomizer runk remove; }
@@ -246,25 +219,33 @@ printf '[{"id":"%s","scope":"user"}]\n' "$TE_ID" > "$T/list.json"; reset; rmte
 rm -f "$T/list.json"; reset; rmte
 has "$T/calls" 'marketplace remove tokeneconomizer' && ok 'remove: tokeneconomizer marketplace dropped when installed nowhere' || bad 'remove: tokeneconomizer marketplace dropped when installed nowhere'
 
-# tokeneconomizer facts
-reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
-f=$(grep -n 'te --host claude config set microskills=on' "$T/calls" | cut -d: -f1); i=$(grep -n "plugin install $TE_ID" "$T/calls" | cut -d: -f1)
-[ -n "$f" ] && [ -n "$i" ] && [ "$f" -gt "$i" ] && ! has "$T/calls" 'config --global' && ok 'setup: tokeneconomizer turns facts on for the project' || bad 'setup: tokeneconomizer turns facts on for the project'
-reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | SCOPE=user PIECES=tokeneconomizer runk setup
-has "$T/calls" 'te --host claude config --global set microskills=on' && ok 'setup: user scope turns tokeneconomizer facts on globally' || bad 'setup: user scope turns tokeneconomizer facts on globally'
-reset; printf '1\n\n' | PIECES=tokeneconomizer runk setup; e=$?
-[ $e -eq 0 ] && has "$T/out" 'facts not turned on' && has "$T/calls" "plugin install $TE_ID" && ok 'setup: tokeneconomizer without a launcher warns and continues' || bad 'setup: tokeneconomizer without a launcher warns and continues'
-mkfail() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\nexit 1\n' > "$1"; chmod +x "$1"; }
-reset; mkfail "$T/tehome/bin/te"; printf '1\n\n' | SCOPE=user PIECES=tokeneconomizer runk setup
-has "$T/out" "run $T/tehome/bin/te --host claude config --global set microskills=on" && ! has "$T/out" 'micro-skill facts' && ok 'setup: user scope facts failure names launcher and --global, drops facts note' || bad 'setup: user scope facts failure names launcher and --global, drops facts note'
-reset; mkfail "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
-has "$T/out" "run $T/tehome/bin/te --host claude config set microskills=on" && ! has "$T/out" 'te config --global' && ok 'setup: local scope facts failure names launcher without --global' || bad 'setup: local scope facts failure names launcher without --global'
-reset; mkte "$T/tehome/bin/te"; printf '1\n\n' | PIECES=tokeneconomizer runk setup
-has "$T/out" 'micro-skill facts' && ok 'setup: facts note shown when facts turned on' || bad 'setup: facts note shown when facts turned on'
 reset; sh scripts/helm.sh status > "$T/out" 2>&1
 has "$T/out" 'tokeneconomizer@tokeneconomizer' && ok 'status: lists tokeneconomizer' || bad 'status: lists tokeneconomizer'
-reset; ok_=1; for v in install uninstall; do SCOPE=local sh scripts/helm.sh $v tokeneconomizer < /dev/null > "$T/out" 2>&1; ! has "$T/out" 'unknown piece' || ok_=; done
-[ -n "$ok_" ] && ok 'install/uninstall tokeneconomizer: accepted piece name' || bad 'install/uninstall tokeneconomizer: accepted piece name'
+reset; SCOPE=local sh scripts/helm.sh uninstall tokeneconomizer < /dev/null > "$T/out" 2>&1; has "$T/calls" "plugin uninstall $TE_ID"; check 'uninstall tokeneconomizer: accepted piece name'
+reset; PIECES=tokeneconomizer sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1; e=$?
+[ $e -ne 0 ] && has "$T/out" 'unknown piece: tokeneconomizer' && [ ! -s "$T/calls" ]; check 'setup: PIECES=tokeneconomizer is rejected'
+
+# helm's own optional plugins share one marketplace
+LEAN_ID=helm-lean@helm
+reset; PIECES=lean sh scripts/helm.sh setup < /dev/null > "$T/out" 2>&1
+[ "$(installs)" = 1 ] && has "$T/calls" "plugin install helm-lean --marketplace $(pwd) --scope local"; check 'setup: lean installs without helm, from the same source'
+for ids in "helm@helm $LEAN_ID" "$LEAN_ID"; do
+  listed local $ids
+  reset; SCOPE=local HELM_YES=1 PIECES=helm sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1
+  has "$T/calls" 'plugin uninstall helm@helm' && ! has "$T/calls" 'marketplace remove'; check "remove: helm keeps the marketplace while lean is installed ($ids)"
+done
+unlisted
+reset; SCOPE=local HELM_YES=1 PIECES=lean sh scripts/helm.sh remove < /dev/null > "$T/out" 2>&1
+has "$T/calls" "plugin uninstall $LEAN_ID" && has "$T/calls" 'marketplace remove helm'; check 'remove: the last helm plugin drops the marketplace'
+listed local helm@helm $LEAN_ID
+reset; SCOPE=local sh scripts/helm.sh update < /dev/null > "$T/out" 2>&1
+[ "$(grep -c 'plugin update' "$T/calls")" = 2 ] && has "$T/calls" 'plugin update helm@helm' && has "$T/calls" "plugin update $LEAN_ID"; check 'update: covers every installed helm plugin, and only those'
+unlisted
+if command -v jq >/dev/null 2>&1; then
+  cmd=$(jq -r '.hooks.SessionStart[0].hooks[0].command' plugins/lean/hooks/hooks.json)
+  CLAUDE_PLUGIN_ROOT="$(pwd)/plugins/lean" sh -c "$cmd" > "$T/out"
+  has "$T/out" 'No shortcuts' && [ "$(wc -c < "$T/out")" -le 2000 ]; check 'lean: the hook prints the rules, 2000 characters or fewer'
+fi
 
 # make level: the targets, and the old names as quiet aliases.
 mk() { reset; make -s --no-print-directory "$@" < /dev/null > "$T/out" 2> "$T/err"; }
@@ -279,6 +260,35 @@ mk doctor
 has "$T/err" '→ now: make status' && has "$T/out" 'helm status' && ok 'make doctor: runs status, hints' || bad 'make doctor: runs status, hints'
 mk remove
 ! has "$T/calls" uninstall && ok 'make remove without tty: nothing removed' || bad 'make remove without tty: nothing removed'
+# installing helm adds its status line to the user settings. Needs the real jq.
+if command -v jq >/dev/null 2>&1; then
+  S=$T/claude/settings.json; rm -rf "$T/claude"; unlisted
+  run install helm; [ "$(jq -r .statusLine.command "$S")" = "sh '$(pwd)/scripts/statusline.sh'" ]; check 'install: helm adds its status line, creating the settings'
+  cp "$S" "$T/before"; run install helm; cmp -s "$S" "$T/before"; check 'install: a second run changes nothing'
+  printf '[]\n' > "$T/list.json"; run uninstall helm; [ "$(jq -c . "$S")" = '{}' ]; check 'remove: takes out the line install added'; unlisted
+  printf '{"model":"opus"}\n' > "$S"; run install helm; [ "$(jq -r '.model + .statusLine.type' "$S")" = opuscommand ] && has "$S.helm-bak" opus; check 'install: other settings stay, with a backup'
+  for was in '{"statusLine":{"type":"command","command":"mine"}}' 'not json' ''; do
+    printf '%s\n' "$was" > "$S"; run install helm; e=$?; [ $e -eq 0 ] && [ "$(cat "$S")" = "$was" ] && has "$T/out" 'status line not added'; check "install: settings stay as they are ($was)"
+  done
+  printf '{}\n' > "$S"; run install lean; ! has "$S" statusLine; check 'install: another plugin adds no status line'
+  STUB_FAIL='claude plugin install*' run install helm; ! has "$S" statusLine; check 'install: a failed install adds no status line'
+  rm -rf "$T/claude"
+fi
+# removing helm takes its status line out of the user settings. Needs the real jq.
+if command -v jq >/dev/null 2>&1; then
+  S=$T/claude/settings.json; mkdir -p "$T/claude"
+  line() { printf '{"model":"opus","statusLine":{"type":"command","command":"%s"}}\n' "$1" > "$S"; }
+  own="sh $(pwd)/scripts/statusline.sh"
+  line "$own"; printf '[]\n' > "$T/list.json"; run uninstall helm
+  [ "$(jq -c . "$S")" = '{"model":"opus"}' ] && has "$S.helm-bak" statusline.sh; check 'remove: helm takes its status line along, with a backup'
+  line "$own"; run uninstall lean; has "$S" statusLine; check 'remove: another plugin leaves the status line'
+  line 'sh /x/mine/statusline.sh'; run uninstall helm; has "$S" statusLine; check 'remove: a status line that is not helm stays'
+  line "$own"; printf '[{"id":"helm@helm","scope":"user"}]\n' > "$T/list.json"; run uninstall helm
+  has "$S" statusLine && has "$T/out" 'status line kept'; check 'remove: the status line stays while helm is installed elsewhere'
+  line "$own"; STUB_FAIL='claude plugin list*' run uninstall helm; has "$S" statusLine; check 'remove: the status line stays when listing fails'
+  unlisted; rm -rf "$T/claude"
+fi
+
 # statusline.sh: session JSON in, one line out. Needs the real jq.
 if command -v jq >/dev/null 2>&1; then
   esc=$(printf '\033'); at=$(($(date +%s) + 7830))

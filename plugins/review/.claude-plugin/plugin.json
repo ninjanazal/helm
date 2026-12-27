@@ -1,0 +1,13 @@
+{
+  "name": "helm-review",
+  "version": "0.1.0",
+  "description": "One skill that reviews a change and reports numbered findings.",
+  "license": "MIT",
+  "author": {
+    "name": "Eurico Martins"
+  },
+  "repository": "https://github.com/ninjanazal/helm",
+  "keywords": [
+    "code review"
+  ]
+}
